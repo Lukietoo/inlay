@@ -1,4 +1,4 @@
-// 30-second editorial cut. No browser chrome, navigation, cursor or setup screens.
+// Each ten-second scene follows the same scan, selection and comparison.
 const fs = require('node:fs')
 const { createStage, createCanvas } = require('./stage.cjs')
 const { loadImage } = require('@napi-rs/canvas')
@@ -8,6 +8,13 @@ const W = 1280,
   H = 720,
   D = 1.5
 const focus = [2, 4, 2]
+const clickAt = 4.9 // Local seconds per scene, also used in score.py.
+// Start and control points for the approach. The tip ends at the price anchor.
+const approach = [
+  [409, 505, 710, 520],
+  [1074, 489, 928, 385],
+  [365, 475, 435, 337],
+]
 const heroTitles = ['Similar sofas', 'Similar desks', 'Similar queen beds']
 const edits = [
   [
@@ -55,9 +62,6 @@ async function run() {
     const F = frame(W, H, im.width, im.height)
     const geom = rooms[i].wide,
       idx = focus[i]
-    const el = geom.points[idx],
-      xx = F.x + el[0] * F.scale,
-      yy = F.y + el[1] * F.scale
     const shape = new Path2D(geom.silhouettes[idx])
     const labels = geom.points.map(([a, b, x, y], k) => ({
       x: F.x + a * F.scale,
@@ -71,6 +75,9 @@ async function run() {
     }))
     // Keep text in open areas rather than the furniture outlines.
     if (i === 1) {
+      // Land on the wood surface, just to the right of the laptop.
+      labels[4].x = 777
+      labels[4].y = 412
       labels[4].ty = 590
       labels[4].tx = 882
       labels[0].tx = 177
@@ -80,10 +87,50 @@ async function run() {
       labels[2].tx = 805
       labels[5].tx = 1118
     }
+    const { x: xx, y: yy } = labels[idx]
     artboards.push({ im, F, labels, shape, xx, yy })
+  }
+  const arrow = new Path2D('M0 0 L27 23 L15.3 24 L22 37 L14.6 40.3 L8.3 27 L0 35 Z')
+  function pointer(i, t) {
+    const dt = t - clickAt
+    const visible = ramp(dt, -1.67, -1.43) * (1 - ramp(dt, 0.79, 1.17))
+    if (!visible) return
+    const { xx, yy } = artboards[i]
+    const [sx, sy, cx, cy] = approach[i]
+    const p = ramp(dt, -1.57, -0.27)
+    const leave = ramp(dt, 0.44, 1.28)
+    const curve = (a, b, end) => mix(mix(a, b, p), mix(b, end, p), p)
+    const x = curve(sx, cx, xx) + leave * 81
+    const y = curve(sy, cy, yy) + leave * 43
+    const press = ramp(dt, -0.1, 0) - ramp(dt, 0, 0.14)
+    const rebound = ramp(dt, 0, 0.14) - ramp(dt, 0.14, 0.3)
+    const scale = 1 - 0.24 * press + 0.065 * rebound
+    if (dt >= 0 && dt < 0.58) {
+      const r = 10 + 37 * (1 - (1 - dt / 0.58) ** 2)
+      alpha(c, 1 - ramp(dt, 0.08, 0.58), () => {
+        circle(c, xx, yy, r, 'rgba(255,250,235,.15)', 'rgba(29,22,16,.45)', 4)
+        circle(c, xx, yy, r, null, WHITE, 2.4)
+      })
+    }
+    alpha(c, visible, () => {
+      c.translate(x, y)
+      c.scale(scale, scale)
+      c.rotate(-0.1)
+      c.lineJoin = 'round'
+      c.fillStyle = WHITE
+      c.strokeStyle = '#211c18'
+      c.lineWidth = 1.9
+      c.shadowColor = 'rgba(0,0,0,.65)'
+      c.shadowBlur = 6
+      c.shadowOffsetY = 3
+      c.fill(arrow)
+      c.shadowColor = 'transparent'
+      c.stroke(arrow)
+    })
   }
   function comparison(i, t, amount) {
     const { xx, yy } = artboards[i]
+    const dt = t - clickAt
     alpha(c, amount, () => {
       c.fillStyle = fade(c, 0, 387, 0, 720, [
         [0, 'rgba(15,14,12,0)'],
@@ -100,7 +147,7 @@ async function run() {
       word(c, 'USD    /    DEC 2026', W - 48, height - 20, 14, 'Bold', '#f5f0e9', 'right', 1.5)
       c.restore()
       const mid = 640
-      const sweep = ramp(t, 5.08, 5.84)
+      const sweep = ramp(dt, 0.18, 0.94)
       path(
         c,
         [mid - (mid - 50) * sweep, height, mid + (mid - 50) * sweep, height],
@@ -108,11 +155,11 @@ async function run() {
         1.1,
       )
       const stem = height - yy
-      path(c, [xx, yy, xx, yy + stem * ramp(t, 5.02, 5.6)], WHITE, 1.4)
+      path(c, [xx, yy, xx, yy + stem * ramp(dt, 0.05, 0.61)], WHITE, 1.4)
       circle(c, xx, yy, 6, WHITE, 'rgba(0,0,0,.42)', 1)
       circle(c, xx, yy, 11, null, WHITE, 1.1)
       for (let j = 0; j < 3; j++) {
-        const e = ramp(t, 5.48 + j * 0.19, 6.06 + j * 0.19)
+        const e = ramp(dt - j * 0.19, 0.51, 1.09)
         const x = 50 + j * 400,
           y = 559 + (1 - e) * 18
         const p = options[i][j]
@@ -144,7 +191,8 @@ async function run() {
     const { im, F, labels, shape } = artboards[i]
     const z = 1 + (i === 0 ? 0.096 : 0.044) * (1 - ramp(t, -0.6, 2.13))
     const p = ramp(t, 1.21, 3.92)
-    const detail = ramp(t, 4.78, 5.69)
+    const dt = t - clickAt
+    const detail = ramp(dt, 0, 0.49)
     const exit = ramp(t, 8.94, 9.75)
     const opacity = 1 - exit
     c.save()
@@ -174,12 +222,13 @@ async function run() {
         const a = 0.06 + (0.63 * label.x) / W
         const f = ramp(p, a, a + 0.14)
         const show = ramp(p, a + 0.07, a + 0.21)
-        const v = 1 - ramp(t, 4.76, 5.27)
+        const v = 1 - ramp(dt, 0, 0.26)
         if (!v || !f) continue
         c.save()
         c.shadowColor = 'rgba(10,7,3,.76)'
         c.shadowBlur = 7
-        plotLeader(c, label, v * f, f, false)
+        const hover = label === labels[focus[i]] && dt >= -0.32
+        plotLeader(c, label, v * f, f, hover)
         alpha(c, v * show, () => {
           const x = label.tx - label.w / 2,
             y = label.ty - label.h / 2 + 8 * (1 - show)
@@ -205,7 +254,9 @@ async function run() {
       }
     })
     c.restore()
-    comparison(i, t, detail * opacity)
+    // Clear the labels before introducing the comparison heading.
+    comparison(i, t, ramp(dt, 0.26, 0.6) * opacity)
+    pointer(i, t)
   }
   function render(t) {
     const i = Math.min(2, Math.floor(t / 10)),
@@ -219,7 +270,7 @@ async function run() {
       })
   }
   if (process.argv.includes('proof')) {
-    for (const t of [0, 2.44, 4, 6.8, 14, 17, 24, 27]) {
+    for (const t of [0, 2.44, 4, 4.7, 4.9, 5.07, 5.55, 6.8, 14, 14.7, 15.07, 17, 24, 24.7, 25.07, 27]) {
       render(t)
       const a = createCanvas(896, 504)
       a.getContext('2d').drawImage(canvas, 0, 0, 896, 504)

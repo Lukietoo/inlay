@@ -22,4 +22,4 @@ Open a photo, reveal the furniture and prices, compare sofa options and change t
 
 ## Film revision
 
-Use three ten-second scenes. Pull back from the first interior, sweep a white perspective grid through each room and anchor six starting prices. Highlight one object, then show three comparable products with their photos, stores and prices. Leave navigation, cursors, room titles and controls out of the film.
+Use three ten-second scenes. Pull back from the first interior, sweep a white perspective grid through each room and anchor six starting prices. In each scene, move a cursor onto a piece of furniture and click it. The click highlights that piece and reveals three comparable products with photos, stores and prices. Leave navigation, room titles and controls out of the film.

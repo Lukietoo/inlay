@@ -1,8 +1,8 @@
 # Inlay
 
-See what it would cost to furnish a room. Inlay finds furniture in a photo, compares similar pieces across stores and builds a running estimate.
+What would it cost to recreate a room you love? Give Inlay a photo, click a piece of furniture and compare similar items across stores. Choose an alternative or skip something you already own to see how the room total changes.
 
-[![A white perspective grid reveals prices in a living room and compares three sofas](demo/Preview.gif)](https://github.com/Lukietoo/inlay/raw/refs/heads/main/demo/Inlay-Three-Rooms.mp4)
+[![A white grid reveals furniture prices. A cursor clicks the sofa to compare three alternatives.](demo/Preview.gif)](https://github.com/Lukietoo/inlay/raw/refs/heads/main/demo/Inlay-Three-Rooms.mp4)
 
 [Watch all three rooms in 30 seconds](https://github.com/Lukietoo/inlay/raw/refs/heads/main/demo/Inlay-Three-Rooms.mp4) · [Product brief](PRD.md)
 

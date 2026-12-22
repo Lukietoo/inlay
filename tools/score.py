@@ -71,7 +71,7 @@ for i,(s,n) in enumerate(melody):key(s,n,.082+.021*(i%3==0),.28*np.sin(i*1.5),1.
 for base in (0,10,20):
     shift(base+1.16,1.84,.023)
     for j,n in enumerate([74,76,78,81]):key(base+1.72+j*.226,n,.025,-.65+j*.4,.69)
-    for j in range(3):tap(base+5.91+j*.19,820+180*j,.085)
+    for j in range(3):tap(base+5.84+j*.19,820+180*j,.085)
     shift(base+5.1,.89,.012)
     if base<20:shift(base+9.44,.64,.015,-1)
 # Stereo reflections with a soft, short tail.
@@ -83,6 +83,11 @@ for i in range(2):
     a[:,i]+=signal.fftconvolve(dry[:,1-i],impulse)[:len(a)]
     for sec,level in [(.136+i*.018,.047),(.46875,.112),(.9375,.037)]:
         k=round(sr*sec);a[k:,i]+=dry[:-k,1-i]*level
+# Dry mouse down and release, aligned with the animated tip in film.cjs.
+for base in (0,10,20):
+    click=base+4.9
+    tap(click,730,.24)
+    tap(click+.097,1240,.145)
 a=np.tanh(a*1.3)
 a*=np.clip((30-time(30))/.99,0,1)[:,None]**1.65
 a=a/abs(a).max()*.84
