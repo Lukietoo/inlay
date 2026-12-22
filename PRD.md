@@ -19,3 +19,7 @@ The wall and floor must not receive price tags. On a photo with no usable detect
 ## Demo
 
 Open a photo, reveal the furniture and prices, compare sofa options and change the total. Leave the room visible throughout. This private prototype is for evaluation.
+
+## Film revision
+
+Use three ten-second scenes. Pull back from the first interior, sweep a white perspective grid through each room and anchor six starting prices. Highlight one object, then show three comparable products with their photos, stores and prices. Leave navigation, cursors, room titles and controls out of the film.

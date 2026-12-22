@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#1a1512" />
+    <title>Inlay — See what a room costs</title>
+    <meta
+      name="description"
+      content="Pick a room photo. Identify the furniture on your device and compare similar pieces from real stores."
+    />
+    <link rel="icon" href="mark.svg" />
+    <link rel="preload" href="rooms/canyon.png" as="image" media="(min-aspect-ratio: 6/5)" />
+    <link rel="preload" href="rooms/canyon-tall.png" as="image" media="(max-aspect-ratio: 6/5)" />
+    <link rel="stylesheet" href="main.css" />
+  </head>
+  <body>
+    <main id="studio" aria-label="Inlay interior viewer" aria-describedby="instructions">
+      <canvas aria-hidden="true" id="screen"></canvas>
+      <span id="instructions" class="a11y"
+        >Use the Room and Prices controls to compare views. The left and right arrow keys change rooms. Select
+        a price to view details or change which items count toward the estimate. Studio prices are
+        illustrative. Select a tag to see similar products. Photo recognition runs on this device.</span
+      >
+      <h1 class="a11y" id="heading">Inlay</h1>
+      <div id="buttons"></div>
+      <button type="button" id="imports" class="glass" aria-label="Open a room photo">
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="3" y="4" width="18" height="16" rx="3" />
+          <path d="m4 16 5-5 4 4 2-2 5 5" />
+          <circle cx="16" cy="9" r="1.2" /></svg
+        >Photo
+      </button>
+      <button id="pin" class="glass" hidden>＋ Tag</button>
+      <div id="notice" role="status" hidden></div>
+      <dialog id="inspection" aria-labelledby="detail-title" class="paper">
+        <div id="crop"><canvas id="sample" width="800" height="288"></canvas></div>
+        <button class="x" autofocus aria-label="Close details">×</button>
+        <div class="inside">
+          <div class="pair">
+            <h2 id="detail-title"></h2>
+            <strong id="chosen-price"></strong>
+          </div>
+          <p id="piece-info"></p>
+          <div id="item-actions">
+            <button id="toggle" type="button" class="dark"></button>
+            <button id="correct" type="button" class="light">Edit tag</button>
+          </div>
+          <div class="pair small">
+            <h3>Similar pieces</h3>
+            <select id="sort" aria-label="Sort similar products">
+              <option value="price">Price, low first</option>
+              <option value="similar">Closest look</option>
+            </select>
+          </div>
+          <p id="store-state" role="status"></p>
+          <div id="products"></div>
+          <div class="outside">
+            <span>Search elsewhere</span><a id="ebay" target="_blank" rel="noopener noreferrer">eBay</a
+            ><a id="amazon" target="_blank" rel="noopener noreferrer">Amazon</a>
+          </div>
+          <p class="fine">
+            Similar items in USD. Shipping and tax are extra. Verify dimensions and final prices at the store.
+          </p>
+        </div>
+      </dialog>
+      <dialog id="picker" class="paper popup" aria-labelledby="photo-title">
+        <button class="x" aria-label="Close photo picker">×</button>
+        <div id="choice">
+          <div class="overline">INLAY</div>
+          <h2 id="photo-title">See your room</h2>
+          <p>Find furniture in a photo and compare similar pieces from real stores.</p>
+          <button class="dark" id="openPhoto">Choose a photo</button>
+          <input
+            type="file"
+            id="fileInput"
+            accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif"
+            hidden
+          />
+          <button class="light" id="demo">Try a sample photo</button>
+          <button id="clearPhoto" class="plain" hidden>Remove my photo</button>
+          <p id="failure" role="alert"></p>
+          <p class="fine">
+            Your photo stays on this device. Only public product IDs go to stores for price checks. The first
+            scan downloads about 20 MB.
+          </p>
+        </div>
+        <div id="scanning" hidden>
+          <div class="overline">INLAY</div>
+          <h2>Scanning room</h2>
+          <p role="status" id="scanLabel"></p>
+          <div class="bar"></div>
+        </div>
+      </dialog>
+      <dialog id="kinds" class="paper popup" aria-labelledby="kind-title">
+        <button class="x" aria-label="Close tag editor">×</button>
+        <div class="overline">FURNITURE</div>
+        <h2 id="kind-title">Identify piece</h2>
+        <label for="kind">Compare similar items</label>
+        <select id="kind"></select>
+        <button class="dark" id="saveKind">Find matches</button>
+        <button class="plain" id="deleteKind">Delete tag</button>
+      </dialog>
+      <div role="status" class="a11y" id="updates"></div>
+      <div id="start" role="status"><span>Inlay</span></div>
+      <noscript>Enable JavaScript to explore these interiors.</noscript>
+    </main>
+    <script src="rooms.js"></script>
+    <script src="scene.js"></script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

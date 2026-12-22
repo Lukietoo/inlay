@@ -1,0 +1,10 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+node_modules/
+photos/
+lookbook.json
+sound.wav
+Inlay-Three-Rooms.mp4
+__pycache__/
