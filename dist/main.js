@@ -3,6 +3,7 @@ import { tone } from './features.mjs'
 import { personalRoom, manualPiece, rebuild } from './photo.mjs'
 import { studyFeature } from './optimizer.mjs'
 import { createPlanner } from './planner.mjs'
+import { createScanner } from './scanner.mjs'
 const el = (id) => document.getElementById(id)
 const picker = el('picker'),
   kinds = el('kinds'),
@@ -638,16 +639,43 @@ function launchPicker() {
   el('scanning').hidden = true
   picker.showModal()
 }
+const scanner = createScanner({
+  catalog,
+  vision,
+  stopEngine,
+  onCapture(capture) {
+    launchPicker()
+    scan(null, capture)
+  },
+  onFallback(message) {
+    launchPicker()
+    el('failure').textContent = message
+    el('openPhoto').focus()
+  },
+})
+function startScan(demo) {
+  ++photoJob
+  picker.close()
+  scanner.start(demo)
+}
 el('imports').onclick = launchPicker
+el('open-camera').onclick = () => startScan(false)
 el('openPhoto').onclick = () => el('fileInput').click()
 el('fileInput').onchange = (e) => {
   const f = e.target.files[0]
   e.target.value = ''
   if (f) scan(f)
 }
-el('demo').onclick = () => scan(null)
+el('demo').onclick = () => startScan(true)
 function acceptsImage() {
-  return active && !modal && !kinds.open && !planner.active && (!picker.open || el('scanning').hidden)
+  return (
+    active &&
+    !modal &&
+    !scanner.active &&
+    !kinds.open &&
+    !planner.active &&
+    (!picker.open || el('scanning').hidden)
+  )
 }
 function receiveImage(file) {
   if (!acceptsImage() || !file?.type.startsWith('image/')) return
@@ -676,9 +704,9 @@ window.addEventListener('paste', (e) => {
 })
 async function decode(file) {
   const img = new Image()
-  if (file && (file.size > 30 * 1024 * 1024 || file.type === 'image/svg+xml'))
+  if (!file || file.size > 30 * 1024 * 1024 || file.type === 'image/svg+xml')
     throw Error('Pick a JPEG, PNG or WebP under 30 MB.')
-  const u = file ? URL.createObjectURL(file) : 'rooms/canyon.png'
+  const u = URL.createObjectURL(file)
   try {
     img.src = u
     await img.decode()
@@ -696,52 +724,53 @@ async function decode(file) {
   } catch {
     throw Error('Could not read this image. Try a larger JPEG, PNG or WebP.')
   } finally {
-    if (file) URL.revokeObjectURL(u)
+    URL.revokeObjectURL(u)
   }
 }
-async function scan(file) {
+async function scan(file, capture = null) {
   const id = ++photoJob
   el('scanning').hidden = false
   el('choice').hidden = true
   const note = (msg) => {
     if (id === photoJob) el('scanLabel').textContent = msg
   }
-  note('Preparing your photo…')
+  note(capture ? 'Preparing your scan…' : 'Preparing your photo…')
   try {
-    const img = await decode(file)
+    const img = capture?.img ?? (await decode(file))
     if (id !== photoJob) return
-    note('Loading recognition on this device…')
-    const cv = canvas(512, 512),
-      c = cv.getContext('2d')
-    c.drawImage(img, 0, 0, 512, 512)
     let failed = false
     const data = await catalog()
-    const result = await vision(
-      'scan',
-      c.getImageData(0, 0, 512, 512).data,
-      img.width,
-      img.height,
-      note,
-    ).catch(() => {
-      failed = true
-      return {
-        objects: [],
-        plane: [
-          img.width * 0.18,
-          img.height * 0.12,
-          img.width * 0.82,
-          img.height * 0.7,
-          img.width * 0.5,
-          img.height * 0.43,
-          img.width * 0.064,
-        ],
-      }
-    })
+    if (id !== photoJob) return
+    let result = capture?.result
+    if (!result) {
+      note('Loading recognition on this device…')
+      const cv = canvas(512, 512),
+        c = cv.getContext('2d')
+      c.drawImage(img, 0, 0, 512, 512)
+      result = await vision('scan', c.getImageData(0, 0, 512, 512).data, img.width, img.height, note).catch(
+        () => {
+          failed = true
+          return {
+            objects: [],
+            plane: [
+              img.width * 0.18,
+              img.height * 0.12,
+              img.width * 0.82,
+              img.height * 0.7,
+              img.width * 0.5,
+              img.height * 0.43,
+              img.width * 0.064,
+            ],
+          }
+        },
+      )
+    }
     if (id !== photoJob) return
     note('Checking store prices…')
     await data.refresh(result.objects.map((o) => o.kind))
     if (id !== photoJob) return
     const room = personalRoom(img, result, data)
+    if (capture) room.type = 'Scan'
     rooms[3] = room
     masks[3] = 0
     requested = 3
@@ -757,6 +786,10 @@ async function scan(file) {
     await switchRoom(0)
     later()
     mode(true)
+    if (Number.isInteger(capture?.index) && room.items[capture.index] && rooms[state.room] === room) {
+      openItem(capture.index)
+      return
+    }
     const saved = room.items.some((i) => i.offer && !i.offer.live)
     if (!room.items.length)
       notify((failed ? 'Recognition unavailable.' : 'No clear matches.') + ' Use + to tag a piece.', 8500)
@@ -794,7 +827,7 @@ el('clearPhoto').onclick = async () => {
   el('sample').getContext('2d').clearRect(0, 0, 800, 288)
   el('products').replaceChildren()
   later()
-  notify('Photo removed from this tab.')
+  notify('Scan removed from this tab.')
 }
 function closePopup(d) {
   if (d === dialog) {
@@ -915,7 +948,17 @@ el('saveKind').onclick = async () => {
   }
 }
 window.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || !active || modal || kinds.open || picker.open || planner.active)
+  if (
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey ||
+    !active ||
+    modal ||
+    kinds.open ||
+    picker.open ||
+    planner.active ||
+    scanner.active
+  )
     return
   if (e.key.toLowerCase() === 'b') {
     el('budget').click()
@@ -992,6 +1035,7 @@ stage.addEventListener('pointerdown', (e) => {
     e.pointerType === 'touch' &&
     !modal &&
     !picker.open &&
+    !scanner.active &&
     !kinds.open &&
     !planner.active &&
     !placing &&

@@ -7,12 +7,13 @@
     <title>Inlay — See what a room costs</title>
     <meta
       name="description"
-      content="Turn a room photo into a set of similar pieces from real stores that fits your budget."
+      content="Scan a room with your camera or choose a photo. Compare similar furniture from real stores and fit the room to your budget."
     />
     <link rel="icon" href="mark.svg" />
     <link rel="preload" href="rooms/canyon.png" as="image" media="(min-aspect-ratio: 6/5)" />
     <link rel="preload" href="rooms/canyon-tall.png" as="image" media="(max-aspect-ratio: 6/5)" />
     <link rel="stylesheet" href="main.css" />
+    <link rel="stylesheet" href="scanner.css" />
   </head>
   <body>
     <main id="studio" aria-label="Inlay interior viewer" aria-describedby="instructions">
@@ -20,8 +21,8 @@
       <span id="instructions" class="a11y"
         >Use the Room and Prices controls to compare views. The left and right arrow keys change rooms. Select
         a price to view details or change which items count toward the estimate. Studio prices are
-        illustrative. Select furniture to see similar products. Use Budget to set a limit. Drop or paste a
-        room photo to scan it on your device.</span
+        illustrative. Select furniture to see similar products. Use Budget to set a limit. Use Scan to open
+        the camera or choose a photo. Drop or paste a room photo to scan it on your device.</span
       >
       <h1 class="a11y" id="heading">Inlay</h1>
       <div id="buttons"></div>
@@ -41,7 +42,7 @@
           <circle cx="14.5" cy="17" r="2.5" /></svg
         >Budget
       </button>
-      <button type="button" id="imports" class="glass" aria-label="Open a room photo">
+      <button type="button" id="imports" class="glass" aria-haspopup="dialog" aria-label="Scan a room">
         <svg
           width="18"
           height="18"
@@ -53,10 +54,11 @@
           stroke-linejoin="round"
           aria-hidden="true"
         >
-          <rect x="3" y="4" width="18" height="16" rx="3" />
-          <path d="m4 16 5-5 4 4 2-2 5 5" />
-          <circle cx="16" cy="9" r="1.2" /></svg
-        >Photo
+          <path
+            d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3m-8 0H5a2 2 0 0 1-2-2v-3"
+          />
+          <circle cx="12" cy="12" r="4" /></svg
+        >Scan
       </button>
       <button id="pin" class="glass" hidden>＋ Tag</button>
       <div id="drop-image" hidden>Drop a room photo</div>
@@ -133,30 +135,75 @@
           </p>
         </div>
       </dialog>
-      <dialog id="picker" class="paper popup" aria-labelledby="photo-title">
-        <button class="x" aria-label="Close photo picker">×</button>
+      <dialog id="scanner" aria-labelledby="scan-mode" aria-describedby="scan-hint">
+        <video id="feed" muted playsinline disablepictureinpicture aria-hidden="true"></video>
+        <div id="viewfinder" aria-hidden="true"><div></div></div>
+        <header>
+          <span id="scan-mode">Live camera</span>
+          <button aria-label="Close scanner" id="stop-camera" autofocus>×</button>
+        </header>
+        <div id="detected" aria-label="Detected items"></div>
+        <footer>
+          <p id="scan-hint" role="status"></p>
+          <div>
+            <button id="freeze" disabled>
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9.5" />
+                <circle cx="12" cy="12" r="6" fill="currentColor" stroke="none" />
+              </svg>
+              Freeze &amp; compare
+            </button>
+            <button id="next-sample" hidden>Next sample</button>
+          </div>
+          <small id="scan-pricing"></small>
+        </footer>
+      </dialog>
+      <dialog id="picker" class="paper popup" aria-label="Scan a room">
+        <button class="x" aria-label="Close scan options">×</button>
         <div id="choice">
           <div class="overline">INLAY</div>
-          <h2 id="photo-title">Shop a room</h2>
-          <p>Choose, drop or paste a room photo to find similar pieces within your budget.</p>
-          <button class="dark" id="openPhoto">Choose a photo</button>
+          <h2 id="photo-title">Scan a room</h2>
+          <p>Point your camera at furniture to see price estimates, or use a photo.</p>
+          <p id="failure" role="alert"></p>
+          <button class="dark" id="open-camera">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              aria-hidden="true"
+            >
+              <path d="M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+            Live camera
+          </button>
+          <button class="light" id="openPhoto">Choose a photo</button>
           <input
             type="file"
             id="fileInput"
             accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif"
             hidden
           />
-          <button class="light" id="demo">Try a sample photo</button>
-          <button id="clearPhoto" class="plain" hidden>Remove my photo</button>
-          <p id="failure" role="alert"></p>
+          <button class="plain" id="demo">Try a sample scan</button>
+          <button id="clearPhoto" class="plain" hidden>Remove my scan</button>
           <p class="fine">
-            Your photo stays on this device. Only public product IDs go to stores for price checks. The first
-            scan downloads about 20 MB.
+            Images stay on this device. No recording or audio. The first scan loads about 20 MB.
           </p>
         </div>
         <div id="scanning" hidden>
           <div class="overline">INLAY</div>
-          <h2>Scanning room</h2>
+          <h2>Finding matches</h2>
           <p role="status" id="scanLabel"></p>
           <div class="bar"></div>
         </div>

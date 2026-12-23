@@ -2,7 +2,17 @@
 
 Someone furnishing their first apartment has a model-home photo, a saved interior or an AI-generated inspiration image. They want to know which pieces they can actually buy together for a set amount. An exact version of the pictured furniture may never have existed.
 
-## This release
+## Live camera
+
+During a room tour, a visitor opens **Scan** and chooses the rear camera, an existing photo or a clearly labeled sample. Show estimated prices as the visitor points the camera at furniture. Let them freeze a frame to check store availability, compare alternatives and set a whole-room budget. Existing file selection, paste and drop remain available.
+
+- Request video only after an explicit tap. Never ask for a microphone. Do recognition and visual search on the device. Do not record or upload the feed.
+- Keep video playing while recognition runs. Allow one frame in flight. Suppress stale estimates when the phone moves, the orientation changes or the scanner closes.
+- Stop every camera track on close, freeze, navigation, loss of visibility and error. Never restart a hidden camera automatically. Handle a late permission grant safely.
+- Provide a usable photo fallback for denied access, unsupported browsers and missing hardware. Sample mode must use the real recognition pipeline and never request camera permission.
+- Verify framing, cleanup, motion, empty detections and the transition from scanning to comparisons and budgeting.
+
+## Room planning
 
 1. Find the pieces. Accept a file, a dropped image, a pasted screenshot or the sample. Segment furnishings on the device. Show a grid and price tags on the photo. Let the visitor tap furniture directly, fix a label or add a missed object. Keep the image in memory and clear it on request.
 2. Find similar products. Compare isolated pieces against the catalog by visual features and color. Show separate listings within a category, their retailer links, price provenance and a price sort. Mark color-only matches. Avoid claims of exact identification or the lowest price on the web.

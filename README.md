@@ -1,6 +1,6 @@
 # Inlay
 
-**What would it cost to recreate a room you love?** Start with a photo of a model home, a saved interior or an AI-generated room. Inlay identifies furniture on your device, finds similar products across stores and fits the whole room to a budget.
+**What would it cost to recreate a room you love?** Point your phone at a furnished room or open a photo from a model home, a saved interior or an AI-generated design. Inlay identifies furniture on your device, finds similar products across stores and fits the room to a budget.
 
 [![A cursor clicks a sofa to compare three alternatives. As the budget drops from $5,000 to $1,500, the suggested products and total change.](demo/Preview.gif)](https://github.com/Lukietoo/inlay/raw/refs/heads/main/demo/Inlay-Three-Rooms.mp4)
 
@@ -19,18 +19,21 @@ node server/local.mjs
 Open [localhost on port 8000](http://127.0.0.1:8000).
 
 - **Start with the room.** Open **Budget** and drag the slider or type a dollar limit. The thumbnails change as different combinations become affordable. **Use prices** applies the preview. Cancel keeps your previous selections.
-- **Try recognition.** Drop or paste a room image, or choose **Photo → Try a sample photo**. The first scan loads about 20 MB of models and runtime. Select **＋** to add missed pieces, or **Edit tag** to correct a category.
+- **Scan in person.** Choose **Scan → Live camera** and hold the phone steady. Tap an estimate to freeze the view and compare that piece. **Freeze & compare** captures the whole view, including when recognition is still running. The camera needs HTTPS or localhost and browser permission.
+- **Use a photo.** Choose **Scan → Choose a photo**, drag in an image or paste a screenshot. Use **＋ Tag** to add missed pieces or **Edit tag** to correct a category. **Scan → Remove my scan** clears the photo or frozen frame.
+- **Try it without a camera.** Choose **Scan → Try a sample scan**. Switch rooms with **Next sample**. The first scan loads about 20 MB of models and runtime. The sample uses the same recognition pipeline as the camera.
 - **Compare a piece.** In **Prices**, tap the furniture itself or its tag. Sort by appearance or price. Open a merchant listing to verify size, availability and final cost. The budget excludes tax and shipping.
 - **Use the keyboard.** Left and right switch rooms, **P** toggles prices, **B** opens Budget, and **Escape** cancels a preview or closes the current panel.
 
 ## How it works
 
-1. **Segment the photo.** SegFormer B0 runs through ONNX Runtime Web in a worker. Connected components become object outlines with price anchors inside the masks. The automatic pass selects up to six objects. Visitors can tag up to eight.
-2. **Retrieve similar products.** MobileNetV4 maps each masked crop to a compact visual signature. The [ranking function](dist/features.mjs) combines cosine similarity with color distance. Within each of 23 categories, duplicate variants are collapsed and the six closest distinct listings form a shortlist. A color-only fallback is labeled.
-3. **Check availability.** The index contains 229 variants from 12 stores. Inlay checks public product IDs through [Shopify Storefront](https://shopify.dev/docs/api/storefront), excludes confirmed unavailable results and identifies dated prices when a store cannot be reached. Matches are suggestions and may differ in style, materials or dimensions.
-4. **Optimize the room.** The [solver](dist/optimizer.mjs) treats the task as a multiple-choice knapsack. It chooses one product per included object to maximize summed visual similarity under an integer-cent limit. After processing each object, it removes any partial plan that costs more without improving similarity. A binary search over the remaining plans handles slider changes. When even the cheapest complete room exceeds the limit, the editor shows the shortfall and disables Apply.
+1. **Choose a frame.** The [scanner](dist/scanner.mjs) checks a 24 × 18 grayscale sample for motion and sends one steady frame at a time to the local worker. Moving the camera clears old tags and invalidates pending results. Tapping a price reuses the exact analyzed frame. A selected photo skips the motion check.
+2. **Segment the image.** SegFormer B0 runs through ONNX Runtime Web in a worker. Connected components become object outlines with price anchors inside the masks. The automatic pass selects up to six objects. Visitors can tag up to eight.
+3. **Retrieve similar products.** MobileNetV4 maps each masked crop to a compact visual signature. The [ranking function](dist/features.mjs) combines cosine similarity with color distance. Within each of 23 categories, duplicate variants are collapsed and the six closest distinct listings form a shortlist. A color-only fallback is labeled.
+4. **Check availability.** Camera tags show estimates from the local index of 229 variants from 12 stores. After a freeze or photo scan, Inlay checks public product IDs through [Shopify Storefront](https://shopify.dev/docs/api/storefront), excludes confirmed unavailable results and identifies dated prices when a store cannot be reached. Matches are suggestions and may differ in style, materials or dimensions.
+5. **Optimize the room.** The [solver](dist/optimizer.mjs) treats the task as a multiple-choice knapsack. It chooses one product per included object to maximize summed visual similarity under an integer-cent limit. After processing each object, it removes any partial plan that costs more without improving similarity. A binary search over the remaining plans handles slider changes. When even the cheapest complete room exceeds the limit, the editor shows the shortfall and disables Apply.
 
-Photos and their visual signatures stay in the browser tab. A local sheet of small catalog thumbnails lets the budget preview update without fetching every image. Price checks send public variant IDs to retailers. External searches pass the product category and a color hint to the selected marketplace.
+Inlay requests video only when you choose **Live camera**. It never records video or requests audio. Freezing, closing or leaving the tab stops the camera. Photos, camera frames and visual signatures stay in the browser tab. A local sheet of small catalog thumbnails lets the budget preview update without fetching every image. Price checks send public variant IDs to retailers. External searches pass the product category and a color hint to the selected marketplace.
 
 ## Validation
 
