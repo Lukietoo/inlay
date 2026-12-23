@@ -68,12 +68,16 @@ melody=[(.3125,71),(.9375,69),(1.5625,66),(3.125,64),(3.45,66),(4.065,69),
  (20,71),(20.95,69),(21.56,66),(22.8,62),(23.43,66),(24.10,69),
  (25.01,71),(25.94,69),(26.57,64),(27.52,66),(27.86,69),(28.14,74)]
 for i,(s,n) in enumerate(melody):key(s,n,.082+.021*(i%3==0),.28*np.sin(i*1.5),1.73 if s<27 else 2.6)
-for base in (0,10,20):
-    shift(base+1.16,1.84,.023)
-    for j,n in enumerate([74,76,78,81]):key(base+1.72+j*.226,n,.025,-.65+j*.4,.69)
-    for j in range(3):tap(base+5.84+j*.19,820+180*j,.085)
-    shift(base+5.1,.89,.012)
-    if base<20:shift(base+9.44,.64,.015,-1)
+for base in (0,14,22):
+    shift(base+.93,1.47,.023)
+    for j,n in enumerate([74,76,78,81]):key(base+1.38+j*.181,n,.025,-.65+j*.4,.69)
+    for j in range(3):tap(base+4.67+j*.152,820+180*j,.085)
+    shift(base+4.08,.71,.012)
+for at in (7.49,13.63,21.63):shift(at,.64,.015,-1)
+shift(9.04,2.05,.018,-1)
+tap(9.02,720,.17)
+tap(11.08,1180,.12)
+key(11.17,76,.09,0,1.23)
 # Stereo reflections with a soft, short tail.
 dry=a.copy()
 for i in range(2):
@@ -84,8 +88,8 @@ for i in range(2):
     for sec,level in [(.136+i*.018,.047),(.46875,.112),(.9375,.037)]:
         k=round(sr*sec);a[k:,i]+=dry[:-k,1-i]*level
 # Dry mouse down and release, aligned with the animated tip in film.cjs.
-for base in (0,10,20):
-    click=base+4.9
+for base in (0,14,22):
+    click=base+4.9*.8
     tap(click,730,.24)
     tap(click+.097,1240,.145)
 a=np.tanh(a*1.3)

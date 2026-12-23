@@ -117,11 +117,12 @@ export function createCatalog(data, fetcher = fetch) {
   const byShop = new Map(),
     requests = new Map(),
     checked = new Map()
-  for (const source of data.items) {
+  for (const [tile, source] of data.items.entries()) {
     const url = storeLink(source.host, source.url, source.id)
     if (!url || !names[source.kind] || !Number.isSafeInteger(source.price) || source.price <= 0) continue
     const p = {
       ...source,
+      tile,
       url,
       live: false,
       vector: new Int8Array(Uint8Array.from(atob(source.vector), (c) => c.charCodeAt(0)).buffer),

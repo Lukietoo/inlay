@@ -1,4 +1,4 @@
-// Each ten-second scene follows the same scan, selection and comparison.
+// Three eight-second scans with a six-second budget sequence after the first.
 const fs = require('node:fs')
 const { createStage, createCanvas } = require('./stage.cjs')
 const { loadImage } = require('@napi-rs/canvas')
@@ -15,22 +15,22 @@ const approach = [
   [1074, 489, 928, 385],
   [365, 475, 435, 337],
 ]
-const heroTitles = ['Similar sofas', 'Similar desks', 'Similar queen beds']
+const heroTitles = ['Similar sofas', 'Similar desks', 'Similar beds']
 const edits = [
   [
-    ['67361789542649', 'Cloud Sectional'],
-    ['48523687198952', 'Corduroy Sectional'],
+    ['67361789477113', 'Cloud Sectional'],
+    ['44619730976940', 'Engage Velvet Sofa'],
     ['42681623609395', 'Barton Sofa'],
   ],
   [
     ['42256222093484', 'Bin Office Desk'],
-    ['41146793951298', 'Holmes Desk'],
-    ['40110878949462', 'Acacia Writing Desk'],
+    ['48502387933433', 'Standing Desk'],
+    ['42355952615596', 'Chaucer Desk'],
   ],
   [
-    ['42458494402626', 'Velvet Platform Bed'],
+    ['47743989252328', 'Metal Platform Bed'],
     ['42262125445292', 'Dylan Platform Bed'],
-    ['43461803671651', 'Morello Bed'],
+    ['43961773850723', 'Shara Storage Bed'],
   ],
 ]
 const money = (cents) =>
@@ -52,8 +52,19 @@ async function run() {
       ),
     ),
   )
-  const sources = JSON.parse(fs.readFileSync('lookbook.json'))
-  for (let i = 0; i < 3; i++) sources[i][focus[i]] = options[i]
+  const { createCatalog, sceneTypes } = await import('../dist/market.mjs')
+  const { fitBudget, planRoom, studyFeature } = await import('../dist/optimizer.mjs')
+  const book = createCatalog(calendar)
+  const studies = JSON.parse(fs.readFileSync(__dirname + '/../dist/studies.json'))
+  const pieces = studies.map((row, r) =>
+    row.map((v, i) => ({ kind: sceneTypes[r][i], feature: studyFeature(v) })),
+  )
+  const sources = pieces.map((row) => row.map((p) => book.find(p.kind, p.feature)))
+  for (const [r, opts] of options.entries())
+    for (const p of opts)
+      if (!sources[r][focus[r]].some((o) => o.id === p.id)) throw Error('Recheck example ' + p.title)
+  const frontier = planRoom(book, pieces[0])
+  const sheet = await loadImage(__dirname + '/../dist/previews.webp')
   const canvas = stage.canvas,
     c = stage.c
   const artboards = []
@@ -187,6 +198,93 @@ async function run() {
       }
     })
   }
+  function budgetShot(t) {
+    const { im, F, labels } = artboards[0]
+    photo(c, im, F)
+    const amount = ramp(t, 7.8, 8.32) * (1 - ramp(t, 13.3, 13.92))
+    const travel = ramp(t, 9.04, 11.05)
+    const cap = Math.round(5000 - 3500 * travel) * 100
+    const plan = fitBudget(frontier, cap)
+    const sliderX = 310 + (660 * cap) / 500000
+    alpha(c, amount, () => {
+      sweep(c, stage.grids[0], F, 1)
+      c.fillStyle = fade(c, 0, 445, 0, 720, [
+        [0, 'rgba(14,12,10,0)'],
+        [0.72, 'rgba(14,12,10,.88)'],
+        [1, '#100e0d'],
+      ])
+      c.fillRect(0, 445, W, 275)
+      for (const [k, product] of plan.picks.entries()) {
+        const label = { ...labels[k], w: 192, h: 64 }
+        if (k === 4) {
+          label.tx = 418
+          label.ty = 534
+        }
+        if (k === 5) {
+          label.tx = 1084
+          label.ty = 532
+        }
+        const x = label.tx - label.w / 2,
+          y = label.ty - label.h / 2
+        plotLeader(c, label, 1, 1, false)
+        c.save()
+        c.shadowColor = 'rgba(15,10,5,.42)'
+        c.shadowBlur = 12
+        round(c, x, y, 192, 64, 12, 'rgba(24,21,18,.92)', 'rgba(255,255,255,.54)', 1)
+        c.restore()
+        thumbnail(c, sheet, product.tile, x + 6, y + 6, 52)
+        word(c, label.name, x + 69, y + 25, 15, 'Sans', '#f5f1eb')
+        word(c, money(product.price), x + 69, y + 51, 23, 'Bold', WHITE, 'left', -0.7)
+      }
+      word(c, 'YOUR BUDGET', 58, 612, 14, 'Bold', '#fffbf3', 'left', 1.8)
+      word(c, money(cap), 56, 663, 43, 'Sans', WHITE, 'left', -1.6)
+      word(c, 'ROOM TOTAL', 1222, 612, 14, 'Bold', '#fffbf3', 'right', 1.8)
+      word(c, money(plan.total), 1222, 663, 43, 'Bold', WHITE, 'right', -1.6)
+      c.lineCap = 'round'
+      path(c, [310, 637, 970, 637], 'rgba(255,255,255,.35)', 4)
+      path(c, [310, 637, sliderX, 637], WHITE, 4)
+      circle(c, sliderX, 637, 11, WHITE)
+      const show = ramp(t, 11.04, 11.47)
+      alpha(c, show, () =>
+        word(
+          c,
+          '6 pieces   ·   ' + money(cap - plan.total) + ' under budget',
+          640,
+          608,
+          21,
+          'Bold',
+          WHITE,
+          'center',
+          -0.4,
+        ),
+      )
+      word(
+        c,
+        'USD     /     DEC 2026     /     BEFORE TAX AND SHIPPING',
+        640,
+        685,
+        12,
+        'Sans',
+        '#e3dcd2',
+        'center',
+        1.4,
+      )
+      const hover = ramp(t, 8.08, 8.87)
+      const press = ramp(t, 8.88, 9.03) - ramp(t, 11.04, 11.23)
+      alpha(c, press, () => circle(c, sliderX, 637, 25, 'rgba(255,255,255,.2)', WHITE, 1.2))
+      alpha(c, ramp(t, 8, 8.34) * (1 - ramp(t, 11.31, 11.72)), () => {
+        c.translate(sliderX - 135 * (1 - hover), 637 - 86 * (1 - hover))
+        c.rotate(-0.1)
+        c.scale(1 - 0.18 * press, 1 - 0.18 * press)
+        c.fillStyle = WHITE
+        c.strokeStyle = '#211c18'
+        c.lineWidth = 1.9
+        c.lineJoin = 'round'
+        c.fill(arrow)
+        c.stroke(arrow)
+      })
+    })
+  }
   function draw(i, t) {
     const { im, F, labels, shape } = artboards[i]
     const z = 1 + (i === 0 ? 0.096 : 0.044) * (1 - ramp(t, -0.6, 2.13))
@@ -259,10 +357,11 @@ async function run() {
     pointer(i, t)
   }
   function render(t) {
-    const i = Math.min(2, Math.floor(t / 10)),
-      local = t - i * 10
-    draw(i, local)
-    const seam = Math.min(local, 10 - local)
+    const i = t < 14 ? 0 : t < 22 ? 1 : 2
+    const local = t - [0, 14, 22][i]
+    if (!i && t >= 7.8) budgetShot(t)
+    else draw(i, local / 0.8)
+    const seam = Math.min(local, (i === 0 ? 14 : 8) - local)
     if (seam < 0.25 && !(i === 0 && local < 1))
       alpha(c, 1 - ramp(seam, 0, 0.25), () => {
         c.fillStyle = '#15110e'
@@ -270,7 +369,7 @@ async function run() {
       })
   }
   if (process.argv.includes('proof')) {
-    for (const t of [0, 2.44, 4, 4.7, 4.9, 5.07, 5.55, 6.8, 14, 14.7, 15.07, 17, 24, 24.7, 25.07, 27]) {
+    for (const t of [3.9, 5.75, 8.9, 10, 12.4, 19.5, 27.8]) {
       render(t)
       const a = createCanvas(896, 504)
       a.getContext('2d').drawImage(canvas, 0, 0, 896, 504)

@@ -1,6 +1,8 @@
 import { names, sceneTypes, createCatalog, marketURL } from './market.mjs'
 import { tone } from './features.mjs'
 import { personalRoom, manualPiece, rebuild } from './photo.mjs'
+import { studyFeature } from './optimizer.mjs'
+import { createPlanner } from './planner.mjs'
 const el = (id) => document.getElementById(id)
 const picker = el('picker'),
   kinds = el('kinds'),
@@ -22,12 +24,17 @@ rooms.forEach((r, i) =>
 )
 function catalog() {
   if (!book)
-    book = fetch('catalog.json')
-      .then((r) => {
-        if (!r.ok) throw Error()
-        return r.json()
+    book = Promise.all(
+      ['catalog.json', 'studies.json'].map(async (path) => {
+        const res = await fetch(path)
+        if (!res.ok) throw Error()
+        return res.json()
+      }),
+    )
+      .then(([data, studies]) => {
+        studies.forEach((row, i) => row.forEach((v, k) => (rooms[i].items[k].feature = studyFeature(v))))
+        return createCatalog(data)
       })
-      .then((data) => createCatalog(data))
       .catch((e) => {
         book = null
         throw e
@@ -109,6 +116,46 @@ let state = {
   hover: null,
 }
 let anim = {}
+const atlas = new Image()
+atlas.onload = () => {
+  state.atlas = atlas
+  later()
+}
+atlas.src = 'previews.webp'
+let restorePrices = false
+const planner = createPlanner({
+  async prepare(room, mask) {
+    const data = await catalog()
+    if (room !== rooms[state.room]) throw Error()
+    await Promise.all(room.items.map((item, i) => (mask & (1 << i) ? null : getFeature(item, i))))
+    return data
+  },
+  preview(offers) {
+    state.preview = offers
+    later()
+  },
+  finish(session) {
+    state.preview = null
+    if (session && session.room === rooms[state.room] && session.mask === state.excluded) {
+      session.frontier.indices.forEach((index, k) => {
+        const item = session.items[index]
+        item.offer = session.plan.picks[k]
+        item[1] = item.offer.price / 100
+      })
+      reprice()
+      notify(dollars(session.plan.total / 100) + ' total · Tap furniture to compare')
+    } else mode(restorePrices)
+    later()
+    el('budget').focus({ preventScroll: true })
+  },
+})
+el('budget').onclick = () => {
+  if (!nowReady || modal || planner.active || requested !== state.room) return
+  cancelPin()
+  restorePrices = state.priceMode
+  mode(true)
+  planner.open(rooms[state.room], state.excluded)
+}
 function canvas(w, h) {
   const a = document.createElement('canvas')
   a.width = w
@@ -189,10 +236,11 @@ function openItem(index) {
   const pt = active.geometry.points[index]
   dialog.classList.toggle('left', pt[0] > active.img.width * 0.51)
   el('correct').hidden = state.room !== 3
-  el('sort').value = 'price'
+  el('sort').value = 'similar'
   tween('detail', 1, 300)
   updateItem()
   el('products').replaceChildren()
+  el('match-type').textContent = ''
   el('store-state').textContent = 'Looking for similar pieces…'
   dialog.showModal()
   dialog.scrollTop = 0
@@ -281,6 +329,9 @@ async function moreListings(kind) {
 }
 function paintOffers(data, item, waiting, extra = []) {
   const opts = data.find(item.kind, item.feature, el('sort').value)
+  el('match-type').textContent = item.feature?.vector
+    ? 'Matched by shape and color'
+    : 'Matching by color only'
   const output = el('products')
   output.replaceChildren()
   const fresh = opts.filter((o) => o.live)
@@ -304,13 +355,20 @@ function paintOffers(data, item, waiting, extra = []) {
     a.target = '_blank'
     a.rel = 'noopener noreferrer'
     a.title = 'View at ' + p.shop
-    const img = line(a, 'img', '')
-    img.alt = ''
-    img.loading = 'lazy'
-    img.referrerPolicy = 'no-referrer'
-    img.onerror = () => (img.hidden = true)
-    if (p.photo) img.src = p.photo
-    else img.hidden = true
+    if (state.atlas && Number.isInteger(p.tile)) {
+      const thumb = line(a, 'canvas', '')
+      thumb.width = thumb.height = 128
+      thumb.setAttribute('aria-hidden', 'true')
+      thumbnail(thumb.getContext('2d'), state.atlas, p.tile, 0, 0, 128)
+    } else {
+      const img = line(a, 'img', '')
+      img.alt = ''
+      img.loading = 'lazy'
+      img.referrerPolicy = 'no-referrer'
+      img.onerror = () => (img.hidden = true)
+      if (p.photo) img.src = p.photo
+      else img.hidden = true
+    }
     const copy = line(a, 'div', '', 'copy')
     line(copy, 'span', p.shop + (!p.live ? ' · Saved' : ''), 'shop')
     line(copy, 'strong', p.name)
@@ -398,6 +456,10 @@ function syncTools() {
   btn.style.top = F.top + 'px'
   btn.style.right = F.margin + (compact ? 94 : 110) + (W > 575 ? (compact ? 108 : 144) : 0) + 'px'
   btn.style.height = (F.mini ? 34 : F.phone ? 37 : 44) + 'px'
+  const budget = el('budget')
+  budget.style.top = btn.style.top
+  budget.style.height = btn.style.height
+  budget.style.right = parseFloat(btn.style.right) + btn.offsetWidth + 8 + 'px'
   pin.hidden = state.room !== 3 || !state.priceMode || rooms[3].items.length >= 8
   pin.style.bottom = H - F.bottom + (F.phone ? 7 : F.mini ? 1 : 7) + 'px'
   pin.style.right = 'auto'
@@ -488,6 +550,7 @@ function update(t) {
       if (a.then) a.then()
     }
   }
+  if (planner.active) state.panelTop = el('planner').getBoundingClientRect().top
   targets = paint(ctx, W, H, active.img, active.grid, state, st, sb)
   if (overlay) {
     const amount = motion.matches ? 1 : ramp(t - overlay.start, 0, 720)
@@ -501,7 +564,7 @@ function update(t) {
   if (Object.keys(anim).length) later()
 }
 async function switchRoom(delta) {
-  if (modal && delta) return
+  if ((modal || planner.active) && delta) return
   cancelPin()
   const serial = ++loadSerial
   requested = (requested + delta + rooms.length) % rooms.length
@@ -537,6 +600,7 @@ async function switchRoom(delta) {
   document.getElementById('heading').textContent = 'Inlay. ' + room.title + ', ' + room.type
   document.title = room.title + ' — Inlay'
   nowReady = true
+  stage.classList.add('ready')
   announce()
   later()
   requestAnimationFrame(() => document.getElementById('start').classList.add('ready'))
@@ -582,6 +646,34 @@ el('fileInput').onchange = (e) => {
   if (f) scan(f)
 }
 el('demo').onclick = () => scan(null)
+function acceptsImage() {
+  return active && !modal && !kinds.open && !planner.active && (!picker.open || el('scanning').hidden)
+}
+function receiveImage(file) {
+  if (!acceptsImage() || !file?.type.startsWith('image/')) return
+  if (!picker.open) launchPicker()
+  scan(file)
+}
+window.addEventListener('dragover', (e) => {
+  if (!e.dataTransfer.types.includes('Files')) return
+  e.preventDefault()
+  if (acceptsImage() && !picker.open) el('drop-image').hidden = false
+})
+window.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) el('drop-image').hidden = true
+})
+window.addEventListener('drop', (e) => {
+  e.preventDefault()
+  el('drop-image').hidden = true
+  receiveImage(e.dataTransfer.files[0])
+})
+window.addEventListener('paste', (e) => {
+  const image = Array.from(e.clipboardData?.files || []).find((f) => f.type.startsWith('image/'))
+  if (image && acceptsImage()) {
+    e.preventDefault()
+    receiveImage(image)
+  }
+})
 async function decode(file) {
   const img = new Image()
   if (file && (file.size > 30 * 1024 * 1024 || file.type === 'image/svg+xml'))
@@ -823,7 +915,12 @@ el('saveKind').onclick = async () => {
   }
 }
 window.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || !active || modal || kinds.open || picker.open) return
+  if (e.ctrlKey || e.metaKey || e.altKey || !active || modal || kinds.open || picker.open || planner.active)
+    return
+  if (e.key.toLowerCase() === 'b') {
+    el('budget').click()
+    return
+  }
   if (placing) {
     if (e.key === 'Escape') cancelPin()
     if (e.key === 'Enter') {
@@ -846,12 +943,57 @@ window.addEventListener('keydown', (e) => {
   }
 })
 let touch = null
+// Smaller foreground pieces win when the silhouettes overlap.
+const hitCtx = canvas(1, 1).getContext('2d')
+const hitCache = new WeakMap()
+function hitPiece(event) {
+  if (!active || !state.priceMode || state.p < 0.85 || modal || placing || planner.active) return -1
+  const g = active.geometry,
+    shapes = g.silhouettes
+  if (!hitCache.has(shapes)) {
+    hitCache.set(
+      shapes,
+      shapes
+        .map((d, i) => ({
+          path: new Path2D(d),
+          i,
+          area: g.points[i][6] * g.points[i][7],
+        }))
+        .sort((a, b) => a.area - b.area),
+    )
+  }
+  const F = frame(W, H, active.img.width, active.img.height, st, sb, state.room === 3)
+  const x = (event.clientX - F.x) / F.scale,
+    y = (event.clientY - F.y) / F.scale
+  return hitCache.get(shapes).find((shape) => hitCtx.isPointInPath(shape.path, x, y))?.i ?? -1
+}
+controls.addEventListener('click', (e) => {
+  if (e.target !== controls) return
+  const i = hitPiece(e)
+  if (i >= 0) openItem(i)
+})
+controls.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch' || e.target !== controls) return
+  const i = hitPiece(e)
+  controls.style.cursor = i >= 0 ? 'pointer' : ''
+  const next = i >= 0 ? 'hot' + i : null
+  if (state.hover !== next) {
+    state.hover = next
+    later()
+  }
+})
+controls.addEventListener('pointerleave', () => {
+  state.hover = null
+  controls.style.cursor = ''
+  later()
+})
 stage.addEventListener('pointerdown', (e) => {
   if (
     e.pointerType === 'touch' &&
     !modal &&
     !picker.open &&
     !kinds.open &&
+    !planner.active &&
     !placing &&
     e.isPrimary &&
     e.target.tagName !== 'BUTTON'

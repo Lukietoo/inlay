@@ -7,7 +7,7 @@
     <title>Inlay — See what a room costs</title>
     <meta
       name="description"
-      content="Pick a room photo. Identify the furniture on your device and compare similar pieces from real stores."
+      content="Turn a room photo into a set of similar pieces from real stores that fits your budget."
     />
     <link rel="icon" href="mark.svg" />
     <link rel="preload" href="rooms/canyon.png" as="image" media="(min-aspect-ratio: 6/5)" />
@@ -20,10 +20,27 @@
       <span id="instructions" class="a11y"
         >Use the Room and Prices controls to compare views. The left and right arrow keys change rooms. Select
         a price to view details or change which items count toward the estimate. Studio prices are
-        illustrative. Select a tag to see similar products. Photo recognition runs on this device.</span
+        illustrative. Select furniture to see similar products. Use Budget to set a limit. Drop or paste a
+        room photo to scan it on your device.</span
       >
       <h1 class="a11y" id="heading">Inlay</h1>
       <div id="buttons"></div>
+      <button id="budget" class="glass" aria-haspopup="dialog">
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M3 7h4m5 0h9M3 17h9m5 0h4" />
+          <circle cx="9.5" cy="7" r="2.5" />
+          <circle cx="14.5" cy="17" r="2.5" /></svg
+        >Budget
+      </button>
       <button type="button" id="imports" class="glass" aria-label="Open a room photo">
         <svg
           width="18"
@@ -42,7 +59,48 @@
         >Photo
       </button>
       <button id="pin" class="glass" hidden>＋ Tag</button>
+      <div id="drop-image" hidden>Drop a room photo</div>
       <div id="notice" role="status" hidden></div>
+      <dialog id="planner" aria-label="Find a room within budget" aria-describedby="plan-note">
+        <div class="plan-bar">
+          <div>
+            <label class="cap" for="limit">Your budget</label>
+            <div class="amount">
+              <span aria-hidden="true">$</span
+              ><input
+                id="limit"
+                inputmode="decimal"
+                maxlength="12"
+                autocomplete="off"
+                value="1,500"
+                aria-label="Room budget in US dollars"
+              />
+            </div>
+          </div>
+          <div class="result">
+            <span class="cap" id="plan-heading">Room total</span
+            ><output for="limit slider" id="plan-total">—</output>
+          </div>
+          <button class="x" title="Cancel preview" aria-label="Cancel budget preview">×</button>
+        </div>
+        <input
+          id="slider"
+          type="range"
+          min="0"
+          max="5000"
+          step="1"
+          value="1500"
+          aria-label="Adjust room budget in dollars"
+        />
+        <div class="plan-bar">
+          <div>
+            <p id="plan-status" role="status"></p>
+            <p id="plan-note"></p>
+          </div>
+          <button id="apply-plan" disabled>Use prices</button>
+        </div>
+        <p id="plan-summary" class="a11y"></p>
+      </dialog>
       <dialog id="inspection" aria-labelledby="detail-title" class="paper">
         <div id="crop"><canvas id="sample" width="800" height="288"></canvas></div>
         <button class="x" autofocus aria-label="Close details">×</button>
@@ -59,11 +117,12 @@
           <div class="pair small">
             <h3>Similar pieces</h3>
             <select id="sort" aria-label="Sort similar products">
-              <option value="price">Price, low first</option>
               <option value="similar">Closest look</option>
+              <option value="price">Price, low first</option>
             </select>
           </div>
           <p id="store-state" role="status"></p>
+          <p id="match-type"></p>
           <div id="products"></div>
           <div class="outside">
             <span>Search elsewhere</span><a id="ebay" target="_blank" rel="noopener noreferrer">eBay</a
@@ -78,8 +137,8 @@
         <button class="x" aria-label="Close photo picker">×</button>
         <div id="choice">
           <div class="overline">INLAY</div>
-          <h2 id="photo-title">See your room</h2>
-          <p>Find furniture in a photo and compare similar pieces from real stores.</p>
+          <h2 id="photo-title">Shop a room</h2>
+          <p>Choose, drop or paste a room photo to find similar pieces within your budget.</p>
           <button class="dark" id="openPhoto">Choose a photo</button>
           <input
             type="file"

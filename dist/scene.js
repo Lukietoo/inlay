@@ -75,7 +75,7 @@ function alpha(c, n, draw) {
   draw()
   c.restore()
 }
-function brand(c, x, y, h) {
+function brand(c, x, y, h, showName = true) {
   c.save()
   c.translate(x, y)
   c.scale(h / 32, h / 32)
@@ -84,7 +84,7 @@ function brand(c, x, y, h) {
   path(c, [1, 8.5, 15.5, 1, 30, 8.5, 15.5, 16, 1, 8.5, 1, 23.5, 15.5, 31, 30, 23.5, 30, 8.5], WHITE, 1.7)
   path(c, [1, 16, 15.5, 23.5, 30, 16], WHITE, 1.7)
   path(c, [15.5, 16, 15.5, 31], WHITE, 1.65)
-  word(c, 'Inlay', 40, 25.7, 28, 'Bold', WHITE, 'left', -1.25)
+  if (showName) word(c, 'Inlay', 40, 25.7, 28, 'Bold', WHITE, 'left', -1.25)
   c.restore()
 }
 function icon(c, name, x, y, size, col) {
@@ -282,7 +282,11 @@ function interfaceLayer(c, F, room, s, buttons) {
   const d = mini ? 34 : phone ? 37 : 44
   const mid = top + d / 2
   const glyph = mini ? 25 : phone ? 28 : 33
-  brand(c, m, mid - glyph / 2, glyph)
+  brand(c, m, mid - glyph / 2, glyph, W >= 445 || !!s.preview)
+  if (s.preview) {
+    word(c, 'Budget preview', W - m, mid + 5, 16, 'Bold', WHITE, 'right')
+    return
+  }
   const right = W - m,
     navgap = compact ? 8 : 10
   const navLeft = right - d * 2 - navgap
@@ -389,7 +393,14 @@ function interfaceLayer(c, F, room, s, buttons) {
     })
   }
 }
-function getTags(c, F, room, G) {
+function thumbnail(c, sheet, index, x, y, size) {
+  c.save()
+  round(c, x, y, size, size, Math.min(size * 0.15, 8), 'white')
+  c.clip()
+  c.drawImage(sheet, (index % 16) * 128, Math.floor(index / 16) * 128, 128, 128, x, y, size, size)
+  c.restore()
+}
+function getTags(c, F, room, G, s) {
   const { W, H, margin, top, bottom, scale, phone, tall, mini } = F
   const small = phone || mini || W < 900
   const h = small ? 46 : W < 1120 ? 52 : 59
@@ -397,23 +408,27 @@ function getTags(c, F, room, G) {
   const amount = small ? 16 : W < 1120 ? 18 : 20
   const pad = small ? 10 : 15
   const upper = top + (mini ? 39 : phone ? 49 : 61) + h / 2
-  const lower = bottom - (phone ? 133 : mini ? 48 : 74) - h / 2
+  const lower = s.preview
+    ? Math.max(upper, s.panelTop - 13 - h / 2)
+    : bottom - (phone ? 133 : mini ? 48 : 74) - h / 2
   const labels = G.points.map(([ax, ay, bx, by], i) => {
     const x = ax * scale + F.x,
       y = ay * scale + F.y
     font(c, nameSize)
     const labelWidth = c.measureText(room.items[i][0]).width
     font(c, amount, 'Bold')
+    const offer = s.preview?.[i]
+    const price = offer ? offer.price / 100 : room.items[i][1]
+    const thumb = offer && s.atlas && W >= 370 && !mini ? h - 12 : 0
     const w =
-      Math.ceil(Math.max(labelWidth, c.measureText(dollars(room.items[i][1])).width, small ? 53 : 73)) +
-      pad * 2
+      Math.ceil(Math.max(labelWidth, c.measureText(dollars(price)).width, small ? 53 : 73)) + pad * 2 + thumb
     const tx = limit(F.personal ? bx * W : tall ? bx * W : bx * scale + F.x, w / 2 + 10, W - w / 2 - 10)
     const ty = limit(
       F.personal ? mix(upper, lower, by) : tall ? mix(upper, lower, by) : by * scale + F.y,
       upper,
       lower,
     )
-    return { x, y, tx, ty, w, h, nameSize, amount, pad, active: true }
+    return { x, y, tx, ty, w, h, nameSize, amount, pad, active: true, price, offer, thumb }
   })
   // Separate neighboring annotations after changes in screen width or text metrics.
   for (let repeat = 0; repeat < 12; repeat++) {
@@ -469,18 +484,18 @@ function plotLeader(c, L, opacity, growth, hot) {
 }
 function drawTags(c, F, room, G, s, buttons) {
   if (s.p <= 0.02) return
-  const labels = getTags(c, F, room, G)
+  const labels = getTags(c, F, room, G, s)
   labels.forEach((L, i) => {
     const entry = limit((L.x / F.W) * 0.62 + 0.055, 0.055, 0.69)
     L.opacity = ramp(s.p, entry, entry + 0.09)
     L.growth = ramp(s.p, entry, entry + 0.17)
     L.show = ramp(s.p, entry + 0.09, entry + 0.22)
-    L.hot = s.hover === 'tag' + i || s.hover === 'hot' + i || s.selected === i
+    L.hot = !s.preview && (s.hover === 'tag' + i || s.hover === 'hot' + i || s.selected === i)
     L.included = !(s.excluded & (1 << i))
     L.visibility = (L.included || L.hot ? 1 : 0.68) * (s.selected === i ? 1 : 1 - (s.detail || 0))
     L.ty -= L.hot ? 2 : 0
     if (L.growth > 0) plotLeader(c, L, L.visibility * L.opacity, L.growth, L.hot)
-    if (L.show > 0.75)
+    if (!s.preview && L.show > 0.75)
       buttons.push({
         id: 'hot' + i,
         label: room.items[i][0],
@@ -489,11 +504,12 @@ function drawTags(c, F, room, G, s, buttons) {
       })
   })
   labels.forEach((L, i) => {
-    const { tx, ty, h, w, pad, nameSize, amount } = L
+    const { tx, ty, h, w, nameSize, amount } = L
+    const pad = L.pad + L.thumb
     const bx = tx - w / 2,
       by = ty - h / 2 + 5 * (1 - L.show),
       item = room.items[i]
-    if (L.show > 0.75)
+    if (!s.preview && L.show > 0.75)
       buttons.push({
         id: 'tag' + i,
         label: item[0] + ', ' + dollars(item[1]) + (L.included ? ', in estimate' : ', excluded'),
@@ -518,7 +534,8 @@ function drawTags(c, F, room, G, s, buttons) {
       )
       c.restore()
       word(c, item[0], bx + pad, by + h * 0.386, nameSize, 'Sans', L.hot ? '#5f574d' : '#f3f0ea')
-      const value = dollars(item[1])
+      if (L.thumb) thumbnail(c, s.atlas, L.offer.tile, bx + 6, by + 6, L.thumb)
+      const value = dollars(L.price)
       word(c, value, bx + pad, by + h * 0.806, amount, 'Bold', L.hot ? INK : WHITE, 'left', -0.38)
       if (!L.included)
         path(

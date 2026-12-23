@@ -1,6 +1,6 @@
 import ort from './models/ort.wasm.min.mjs'
 import { analyze } from './segments.mjs'
-import { tensorBytes, cutout, describe } from './features.mjs'
+import { tensorBytes, cutout, describe, tone } from './features.mjs'
 ort.env.wasm.wasmPaths = new URL('./models/', import.meta.url).href
 ort.env.wasm.numThreads = 1
 ort.env.wasm.proxy = false
@@ -44,7 +44,12 @@ async function call({ id, task, pixels, w, h }) {
   const { objects, plane } = analyze(await infer(model, pixels, 512), w, h)
   self.postMessage({ id, progress: 'Comparing shapes and colors…' })
   for (const o of objects) {
-    o.feature = await embed(pixels, w, h, o)
+    try {
+      o.feature = await embed(pixels, w, h, o)
+    } catch {
+      // Keep detections when the second model cannot load.
+      o.feature = { tone: tone(cutout(pixels, w, h, o.box, o.mask)) }
+    }
     delete o.mask
   }
   return { objects, plane }
