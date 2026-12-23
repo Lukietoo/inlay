@@ -10,10 +10,12 @@
       content="Scan a room with your camera or choose a photo. Compare similar furniture from real stores and fit the room to your budget."
     />
     <link rel="icon" href="mark.svg" />
-    <link rel="preload" href="rooms/canyon.png" as="image" media="(min-aspect-ratio: 6/5)" />
-    <link rel="preload" href="rooms/canyon-tall.png" as="image" media="(max-aspect-ratio: 6/5)" />
+    <link rel="apple-touch-icon" href="touch-icon.png" />
+    <link rel="manifest" href="manifest.json" />
+    <meta name="apple-mobile-web-app-title" content="Inlay" />
     <link rel="stylesheet" href="main.css" />
     <link rel="stylesheet" href="scanner.css" />
+    <link rel="stylesheet" href="mobile.css" />
   </head>
   <body>
     <main id="studio" aria-label="Inlay interior viewer" aria-describedby="instructions">
@@ -26,6 +28,86 @@
       >
       <h1 class="a11y" id="heading">Inlay</h1>
       <div id="buttons"></div>
+      <section id="scan-home" aria-labelledby="scan-title" hidden>
+        <div class="scan-body">
+          <div class="wordmark">
+            <svg
+              viewBox="0 0 40 40"
+              fill="none"
+              stroke="currentColor"
+              stroke-linejoin="round"
+              stroke-width="1.7"
+              aria-hidden="true"
+            >
+              <path d="m6 13 14-7 14 7-14 7zM6 13v14l14 7 14-7V13M20 20v14M6 20l14 7 14-7" /></svg
+            >Inlay
+          </div>
+          <div class="scan-art" aria-hidden="true">
+            <div class="reticle">
+              <canvas width="840" height="840" id="chair"></canvas>
+              <svg
+                viewBox="0 0 320 320"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-width="2"
+              >
+                <path
+                  d="M4 38V20Q4 4 20 4H38M282 4H300Q316 4 316 20V38M316 282V300Q316 316 300 316H282M38 316H20Q4 316 4 300V282"
+                />
+              </svg>
+            </div>
+          </div>
+          <div class="scan-intro">
+            <h2 id="scan-title">Scan a room</h2>
+            <p>Find similar furniture and compare prices.</p>
+          </div>
+          <div id="sources">
+            <p class="local-note">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                aria-hidden="true"
+              >
+                <rect x="5" y="10" width="14" height="11" rx="3" />
+                <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" /></svg
+              >Images stay on this device
+            </p>
+          </div>
+        </div>
+      </section>
+      <section id="scan-results" aria-label="Scan results" hidden>
+        <div class="scan-top">
+          <span id="scan-count"></span>
+        </div>
+        <div class="scan-bar">
+          <div>
+            <span id="total-label">Estimated total</span>
+            <strong id="scan-total"></strong>
+          </div>
+          <button type="button" id="retake">
+            <svg
+              width="21"
+              height="21"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path
+                d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3m-8 0H5a2 2 0 0 1-2-2v-3M8 12h8M12 8v8"
+              /></svg
+            >New scan
+          </button>
+        </div>
+      </section>
       <button id="budget" class="glass" aria-haspopup="dialog">
         <svg
           width="18"
@@ -188,7 +270,23 @@
             </svg>
             Live camera
           </button>
-          <button class="light" id="openPhoto">Choose a photo</button>
+          <button class="light" id="openPhoto">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              stroke-width="1.7"
+              fill="none"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="3" width="18" height="18" rx="4" />
+              <circle cx="8.5" cy="8.5" r="1.7" />
+              <path d="m3 17 4-4 3.5 3.5 5.5-6L21 16" />
+            </svg>
+            Choose a photo
+          </button>
           <input
             type="file"
             id="fileInput"

@@ -6,6 +6,12 @@
 
 [30-second film](https://github.com/Lukietoo/inlay/raw/refs/heads/main/demo/Inlay-Three-Rooms.mp4) · [Product brief](PRD.md) · [Backlog](TODO.md)
 
+## Mobile scanner
+
+The mobile web app opens directly to **Live camera** and **Choose a photo**. It skips the tour, sample rooms and budget controls. Tap an estimate to see similar pieces from stores in a bottom sheet. Use **Add tag** for missing pieces, **Edit tag** for corrections or **New scan** to clear the room.
+
+Open the site over HTTPS on a phone. The scanner asks for permission when you choose the camera. Adding the scanner to your home screen gives it an Inlay icon. Use the `?scan=1` link to open the same experience on a larger screen. Rotating your phone keeps the current scan and selections.
+
 ## Try it locally
 
 Use Node.js 22 or newer. The bundled app includes the model weights and runtime. No API keys or package installation are required for the default experience.
@@ -16,7 +22,9 @@ cd inlay
 node server/local.mjs
 ```
 
-Open [localhost on port 8000](http://127.0.0.1:8000).
+Open [the room viewer](http://127.0.0.1:8000) on desktop or [the scanner](http://127.0.0.1:8000/?scan=1) at any size.
+
+### Desktop controls
 
 - **Start with the room.** Open **Budget** and drag the slider or type a dollar limit. The thumbnails change as different combinations become affordable. **Use prices** applies the preview. Cancel keeps your previous selections.
 - **Scan in person.** Choose **Scan → Live camera** and hold the phone steady. Tap an estimate to freeze the view and compare that piece. **Freeze & compare** captures the whole view, including when recognition is still running. The camera needs HTTPS or localhost and browser permission.

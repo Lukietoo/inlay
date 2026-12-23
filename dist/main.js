@@ -4,6 +4,13 @@ import { personalRoom, manualPiece, rebuild } from './photo.mjs'
 import { studyFeature } from './optimizer.mjs'
 import { createPlanner } from './planner.mjs'
 import { createScanner } from './scanner.mjs'
+import { useScanner, setupMobile, resultSummary } from './mobile.mjs'
+const scanOnly = useScanner({
+  search: location.search,
+  width: innerWidth,
+  height: innerHeight,
+  touch: matchMedia('(pointer: coarse)').matches,
+})
 const el = (id) => document.getElementById(id)
 const picker = el('picker'),
   kinds = el('kinds'),
@@ -24,15 +31,16 @@ rooms.forEach((r, i) =>
   }),
 )
 function catalog() {
-  if (!book)
+  if (!book) {
+    if (!atlas.getAttribute('src')) atlas.src = 'previews.webp'
     book = Promise.all(
-      ['catalog.json', 'studies.json'].map(async (path) => {
+      (scanOnly ? ['catalog.json'] : ['catalog.json', 'studies.json']).map(async (path) => {
         const res = await fetch(path)
         if (!res.ok) throw Error()
         return res.json()
       }),
     )
-      .then(([data, studies]) => {
+      .then(([data, studies = []]) => {
         studies.forEach((row, i) => row.forEach((v, k) => (rooms[i].items[k].feature = studyFeature(v))))
         return createCatalog(data)
       })
@@ -40,6 +48,7 @@ function catalog() {
         book = null
         throw e
       })
+  }
   return book
 }
 function notify(txt, duration = 3500) {
@@ -106,6 +115,7 @@ let overlay,
   modal = false,
   nowReady = false
 let state = {
+  scanOnly,
   room: 0,
   priceMode: false,
   p: 0,
@@ -122,7 +132,7 @@ atlas.onload = () => {
   state.atlas = atlas
   later()
 }
-atlas.src = 'previews.webp'
+if (!scanOnly) atlas.src = 'previews.webp'
 let restorePrices = false
 const planner = createPlanner({
   async prepare(room, mask) {
@@ -151,7 +161,7 @@ const planner = createPlanner({
   },
 })
 el('budget').onclick = () => {
-  if (!nowReady || modal || planner.active || requested !== state.room) return
+  if (scanOnly || !nowReady || modal || planner.active || requested !== state.room) return
   cancelPin()
   restorePrices = state.priceMode
   mode(true)
@@ -195,6 +205,12 @@ function tween(prop, to, duration, curve = ease, then = null) {
   later()
 }
 function announce() {
+  if (scanOnly) {
+    const summary = resultSummary(rooms[3].items, state.excluded)
+    el('scan-count').textContent = summary.count
+    el('scan-total').textContent = summary.price == null ? '—' : dollars(summary.price)
+    el('total-label').textContent = summary.label
+  }
   const count = rooms[state.room].items.filter(
     (item, i) => item[1] != null && !(state.excluded & (1 << i)),
   ).length
@@ -451,6 +467,12 @@ function act(id) {
   else if (id.startsWith('tag') || id.startsWith('hot')) openItem(Number(id.slice(3)))
 }
 function syncTools() {
+  if (scanOnly) {
+    pin.hidden = rooms[3].items.length >= 8
+    pin.textContent = placing ? 'Cancel' : '＋ Add tag'
+    pin.setAttribute('aria-label', placing ? 'Cancel tag placement' : 'Add a tag')
+    return
+  }
   const F = frame(W, H, active.img.width, active.img.height, st, sb, state.room === 3)
   const btn = el('imports'),
     compact = F.mini || F.phone
@@ -565,6 +587,7 @@ function update(t) {
   if (Object.keys(anim).length) later()
 }
 async function switchRoom(delta) {
+  if (scanOnly && (delta !== 0 || requested !== 3 || !rooms[3])) return
   if ((modal || planner.active) && delta) return
   cancelPin()
   const serial = ++loadSerial
@@ -602,8 +625,13 @@ async function switchRoom(delta) {
   document.title = room.title + ' — Inlay'
   nowReady = true
   stage.classList.add('ready')
+  if (scanOnly) {
+    el('scan-home').hidden = true
+    el('scan-results').hidden = false
+  }
   announce()
   later()
+  if (scanOnly) return
   requestAnimationFrame(() => document.getElementById('start').classList.add('ready'))
   for (let i = 1; i < rooms.length; i++) getAsset((requested + i) % rooms.length, W / H < 1.2).catch(() => {})
 }
@@ -615,11 +643,14 @@ function measure() {
   const css = getComputedStyle(stage)
   st = parseFloat(css.paddingTop) || 0
   sb = parseFloat(css.paddingBottom) || 0
+  if (scanOnly)
+    state.inset = Math.max(10, parseFloat(css.paddingLeft) || 0, parseFloat(css.paddingRight) || 0)
   screenEl.width = Math.round(W * D)
   screenEl.height = Math.round(H * D)
   ctx.setTransform(D, 0, 0, D, 0, 0)
   overlay = null
-  if (!active || W / H < 1.2 !== tall) switchRoom(0)
+  if (scanOnly) later()
+  else if (!active || W / H < 1.2 !== tall) switchRoom(0)
   else later()
 }
 function cancelPin() {
@@ -631,7 +662,7 @@ function cancelPin() {
   later()
 }
 function launchPicker() {
-  if (!active || modal) return
+  if (scanOnly || !active || modal) return
   cancelPin()
   el('clearPhoto').hidden = rooms.length === 3
   el('failure').textContent = ''
@@ -654,6 +685,8 @@ const scanner = createScanner({
   },
 })
 function startScan(demo) {
+  if (scanOnly && demo) return
+  el('failure').textContent = ''
   ++photoJob
   picker.close()
   scanner.start(demo)
@@ -669,7 +702,7 @@ el('fileInput').onchange = (e) => {
 el('demo').onclick = () => startScan(true)
 function acceptsImage() {
   return (
-    active &&
+    (scanOnly ? !active && !picker.open : active) &&
     !modal &&
     !scanner.active &&
     !kinds.open &&
@@ -731,6 +764,10 @@ async function scan(file, capture = null) {
   const id = ++photoJob
   el('scanning').hidden = false
   el('choice').hidden = true
+  if (scanOnly) {
+    el('failure').textContent = ''
+    picker.showModal()
+  }
   const note = (msg) => {
     if (id === photoJob) el('scanLabel').textContent = msg
   }
@@ -771,6 +808,14 @@ async function scan(file, capture = null) {
     if (id !== photoJob) return
     const room = personalRoom(img, result, data)
     if (capture) room.type = 'Scan'
+    if (scanOnly) {
+      // Stretch a tiny color sample behind letterboxed images, keeping the
+      // full-resolution photo and all hit tests in the same original frame.
+      state.ambient = canvas(14, 14)
+      const c = state.ambient.getContext('2d')
+      c.imageSmoothingQuality = 'high'
+      c.drawImage(img, 0, 0, 14, 14)
+    }
     rooms[3] = room
     masks[3] = 0
     requested = 3
@@ -793,7 +838,7 @@ async function scan(file, capture = null) {
     const saved = room.items.some((i) => i.offer && !i.offer.live)
     if (!room.items.length)
       notify((failed ? 'Recognition unavailable.' : 'No clear matches.') + ' Use + to tag a piece.', 8500)
-    else
+    else if (!scanOnly)
       notify(
         room.items.length +
           ' similar item' +
@@ -803,14 +848,44 @@ async function scan(file, capture = null) {
       )
   } catch (err) {
     if (id === photoJob) {
-      el('choice').hidden = false
+      if (scanOnly) picker.close()
+      else el('choice').hidden = false
       el('scanning').hidden = true
       el('failure').textContent = err.message || 'Could not load the catalog. Please try again.'
     }
   }
 }
-el('clearPhoto').onclick = async () => {
+async function clearScan() {
   if (rooms.length < 4) return
+  if (scanOnly) {
+    ++photoJob
+    ++lastRequest
+    ++loadSerial
+    cancelPin()
+    active = null
+    state.ambient = null
+    nowReady = false
+    anim = {}
+    state.selected = -1
+    state.detail = 0
+    state.hover = null
+    state.room = requested = 0
+    state.priceMode = false
+    signature = ''
+    targets = []
+    controls.replaceChildren()
+    ctx.clearRect(0, 0, W, H)
+    stage.classList.remove('ready')
+    el('scan-results').hidden = true
+    pin.hidden = true
+    el('scan-home').hidden = false
+    el('failure').textContent = ''
+    el('open-camera').focus({ preventScroll: true })
+    el('heading').textContent = 'Inlay'
+    document.title = 'Inlay — Scan a room'
+    reader.textContent = 'Scan cleared.'
+    notify('')
+  }
   picker.close()
   stopEngine()
   if (requested === 3 || state.room === 3) {
@@ -827,8 +902,9 @@ el('clearPhoto').onclick = async () => {
   el('sample').getContext('2d').clearRect(0, 0, 800, 288)
   el('products').replaceChildren()
   later()
-  notify('Scan removed from this tab.')
+  if (!scanOnly) notify('Scan removed from this tab.')
 }
+el('clearPhoto').onclick = clearScan
 function closePopup(d) {
   if (d === dialog) {
     closeItem()
@@ -960,7 +1036,7 @@ window.addEventListener('keydown', (e) => {
     scanner.active
   )
     return
-  if (e.key.toLowerCase() === 'b') {
+  if (!scanOnly && e.key.toLowerCase() === 'b') {
     el('budget').click()
     return
   }
@@ -976,6 +1052,7 @@ window.addEventListener('keydown', (e) => {
     }
     return
   }
+  if (scanOnly) return
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault()
     switchRoom(e.key === 'ArrowLeft' ? -1 : 1)
@@ -1033,6 +1110,7 @@ controls.addEventListener('pointerleave', () => {
 stage.addEventListener('pointerdown', (e) => {
   if (
     e.pointerType === 'touch' &&
+    !scanOnly &&
     !modal &&
     !picker.open &&
     !scanner.active &&
@@ -1054,9 +1132,16 @@ stage.addEventListener('pointerup', (e) => {
   touch = null
   if (Math.abs(dx) > 55 && Math.abs(dx) > 2 * Math.abs(dy)) switchRoom(dx < 0 ? 1 : -1)
 })
+if (scanOnly) {
+  setupMobile(el, closeItem)
+  el('retake').onclick = () => {
+    if (!modal && !kinds.open) clearScan()
+  }
+  measure()
+} else getAsset(0, innerWidth / innerHeight < 1.2).catch(() => {})
+window.addEventListener('resize', measure)
 Promise.allSettled(
   ['400 16px InlaySans', '700 16px InlayBold', '400 48px InlaySerif'].map((f) => document.fonts.load(f)),
 ).then(() => {
   measure()
-  window.addEventListener('resize', measure)
 })

@@ -211,6 +211,7 @@ function photo(c, image, F) {
   const { x, y, dw, dh, W, H } = F
   c.fillStyle = '#1b1510'
   c.fillRect(0, 0, W, H)
+  if (F.ambient && (x > 1 || y > 1)) alpha(c, 0.38, () => c.drawImage(F.ambient, 0, 0, W, H))
   c.drawImage(image, x, y, dw, dh)
   // Continue the upper and lower shadows on almost square windows.
   if (y > 0 && !F.personal) {
@@ -403,14 +404,16 @@ function thumbnail(c, sheet, index, x, y, size) {
 function getTags(c, F, room, G, s) {
   const { W, H, margin, top, bottom, scale, phone, tall, mini } = F
   const small = phone || mini || W < 900
-  const h = small ? 46 : W < 1120 ? 52 : 59
-  const nameSize = small ? 12 : W < 1120 ? 13 : 14
+  const h = s.scanOnly ? 48 : small ? 46 : W < 1120 ? 52 : 59
+  const nameSize = s.scanOnly ? (W < 360 ? 13 : 14) : small ? 12 : W < 1120 ? 13 : 14
   const amount = small ? 16 : W < 1120 ? 18 : 20
-  const pad = small ? 10 : 15
-  const upper = top + (mini ? 39 : phone ? 49 : 61) + h / 2
-  const lower = s.preview
-    ? Math.max(upper, s.panelTop - 13 - h / 2)
-    : bottom - (phone ? 133 : mini ? 48 : 74) - h / 2
+  const pad = s.scanOnly && W < 360 ? 7 : small ? 10 : 15
+  const upper = top + (s.scanOnly ? 49 : mini ? 39 : phone ? 49 : 61) + h / 2
+  const lower = s.scanOnly
+    ? bottom - (mini ? 56 : 82) - h / 2
+    : s.preview
+      ? Math.max(upper, s.panelTop - 13 - h / 2)
+      : bottom - (phone ? 133 : mini ? 48 : 74) - h / 2
   const labels = G.points.map(([ax, ay, bx, by], i) => {
     const x = ax * scale + F.x,
       y = ay * scale + F.y
@@ -430,6 +433,7 @@ function getTags(c, F, room, G, s) {
     )
     return { x, y, tx, ty, w, h, nameSize, amount, pad, active: true, price, offer, thumb }
   })
+  if (s.scanOnly) return scanTagPositions(labels, F, upper, lower)
   // Separate neighboring annotations after changes in screen width or text metrics.
   for (let repeat = 0; repeat < 12; repeat++) {
     labels.forEach((b, i) =>
@@ -448,6 +452,60 @@ function getTags(c, F, room, G, s) {
         }
       }),
     )
+  }
+  return labels
+}
+// A camera frame can contain several pieces in the same corner. Allocate
+// distinct touch targets and keep the original anchor on each object.
+function scanTagPositions(labels, F, upper, lower) {
+  if (!labels.length) return labels
+  const { W } = F,
+    side = F.inset || 10
+  const gap = 6,
+    height = labels[0].h
+  const width = Math.max(...labels.map((l) => l.w))
+  const maxColumns = Math.max(1, Math.floor((W - 2 * side + gap) / (width + gap)))
+  const maxRows = Math.max(1, Math.floor((lower - upper) / (height + gap)) + 1)
+  // For landscape photos on a tall phone, place the chips above and below
+  // the actual image. Preserve left-to-right order to avoid crossing lines.
+  const middle = Math.ceil(labels.length / 2)
+  const first = F.y - height / 2 - 20,
+    last = F.y + F.dh + height / 2 + 20
+  const availableRows = Math.ceil(middle / maxColumns)
+  const needed = (availableRows - 1) * (height + gap)
+  if (first - needed >= upper && last + needed <= lower) {
+    const sorted = [...labels].sort((a, b) => a.y - b.y)
+    for (const [i, row] of [sorted.slice(0, middle), sorted.slice(middle)].entries()) {
+      row.sort((a, b) => a.x - b.x)
+      row.forEach((l, k) => {
+        const column = Math.floor((k * maxColumns) / row.length)
+        const line = row.length <= maxColumns ? 0 : k - Math.ceil((column * row.length) / maxColumns)
+        const spread = row.length <= maxColumns ? (k + 0.5) / row.length : (column + 0.5) / maxColumns
+        l.tx = side + (W - side * 2) * spread
+        l.ty = i === 0 ? first - line * (height + gap) : last + line * (height + gap)
+      })
+    }
+    return labels
+  }
+  const cols = Math.min(9, maxColumns)
+  const rows = Math.max(Math.ceil(labels.length / cols), Math.min(9, maxRows))
+  const slots = []
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      const x = mix(side + width / 2, W - side - width / 2, cols === 1 ? 0.5 : i / (cols - 1))
+      const y = mix(upper, lower, rows === 1 ? 0.5 : j / (rows - 1))
+      const overlap = labels.filter(
+        (l) => Math.abs(l.x - x) < width / 2 + 9 && Math.abs(l.y - y) < height / 2 + 9,
+      ).length
+      slots.push({ x, y, penalty: overlap * 130 })
+    }
+  }
+  for (const label of [...labels].sort((a, b) => a.y - b.y)) {
+    const cost = ({ x, y, penalty }) => Math.hypot(label.x - x, label.y - y) + penalty
+    slots.sort((a, b) => cost(a) - cost(b))
+    const slot = slots.shift()
+    label.tx = slot.x
+    label.ty = slot.y
   }
   return labels
 }
@@ -551,6 +609,10 @@ function drawTags(c, F, room, G, s, buttons) {
 // exactly the same positions as the rendered annotations.
 function paint(c, W, H, image, grid, s, st = 0, sb = 0) {
   const F = frame(W, H, image.width, image.height, st, sb, rooms[s.room].personal)
+  if (s.scanOnly) {
+    F.inset = s.inset
+    F.ambient = s.ambient
+  }
   const room = rooms[s.room],
     G = room[F.tall ? 'tall' : 'wide']
   const buttons = []
@@ -580,7 +642,7 @@ function paint(c, W, H, image, grid, s, st = 0, sb = 0) {
   }
   shade(c, F)
   drawTags(c, F, room, G, s, buttons)
-  interfaceLayer(c, F, room, s, buttons)
+  if (!s.scanOnly) interfaceLayer(c, F, room, s, buttons)
   c.restore()
   return buttons
 }

@@ -2,6 +2,14 @@
 
 Someone furnishing their first apartment has a model-home photo, a saved interior or an AI-generated inspiration image. They want to know which pieces they can actually buy together for a set amount. An exact version of the pictured furniture may never have existed.
 
+## Mobile scanner
+
+On a phone, open directly to **Live camera** and **Choose a photo**. Offer a direct scanner link that works on any screen. Keep the desktop room tour separate. No sample rooms, sample scans, room navigation or budget controls belong in the phone flow. Do not preload studio images or recognition models on the start screen.
+
+- Ask for camera permission only when someone chooses the live camera. Offer a photo when camera access is blocked. Closing the camera, cancelling or returning from the background leaves both choices available.
+- Show real scan results with the grid reveal, tappable estimates and an item count. Compare similar products in a bottom sheet, correct mistakes, add missing pieces and start a fresh scan without leaving the phone layout.
+- Preserve the active scan when the phone rotates. Respect safe areas, reduced motion and keyboard access. Test small and large phones in both orientations and verify the desktop tour still works.
+
 ## Live camera
 
 During a room tour, a visitor opens **Scan** and chooses the rear camera, an existing photo or a clearly labeled sample. Show estimated prices as the visitor points the camera at furniture. Let them freeze a frame to check store availability, compare alternatives and set a whole-room budget. Existing file selection, paste and drop remain available.
