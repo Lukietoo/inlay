@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { useScanner, resultSummary } from '../dist/mobile.mjs'
+import { maxTags } from '../dist/limits.mjs'
 
 const read = (name) => readFileSync(new URL('../dist/' + name, import.meta.url), 'utf8')
 test('phone orientations and the standalone link start in the scanner, desktop keeps the studio', () => {
@@ -63,7 +64,7 @@ for (const [w, h, top = 0, bottom = 0, side = 10] of sizes) {
     ]) {
       const f = frame(w, h, iw, ih, top, bottom, true)
       f.inset = side
-      for (let count = 1; count <= 8; count++) {
+      for (let count = 1; count <= maxTags; count++) {
         const room = { items: Array.from({ length: count }, () => ['Accent chair', 1234.99]) }
         const g = { points: room.items.map((_, i) => [iw * (0.48 + i / 100), ih * 0.56, 0.45, 0.52]) }
         const tags = getTags(ctx, f, room, g, { scanOnly: true })

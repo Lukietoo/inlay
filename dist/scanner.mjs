@@ -177,7 +177,7 @@ export function createScanner({ catalog, vision, stopEngine, onCapture, onFallba
       s.input.drawImage(img, 0, 0, 512, 512)
       const data = s.input.getImageData(0, 0, 512, 512).data
       const [result, book] = await Promise.all([
-        vision('scan', data, img.width, img.height, (msg) => {
+        vision('live', data, img.width, img.height, (msg) => {
           if (current(s) && s.epoch === epoch) setHint(msg)
         }),
         catalog(),

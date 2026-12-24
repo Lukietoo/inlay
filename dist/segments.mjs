@@ -141,7 +141,61 @@ function tableKind(o, { hasDesk, hasSofa, bedArea, hasCoffee }) {
   if (hasSofa && o.ay > 0.56) return hasCoffee && o.count < 350 ? 'night' : 'coffee'
   return o.count < 170 && aspect < 2.6 ? 'night' : 'table'
 }
-export function analyze(values, w, h) {
+// Combine the two models. Separate outlines win for seats, beds and tables.
+// The segmentation labels then say what sort of table or seat each one is.
+const separated = new Set(['sofa', 'chair', 'office', 'stool', 'ottoman', 'bench', 'bed', 'coffee', 'desk', 'table', 'vase'])
+function fuse(list, instances, labels) {
+  const covered = new Uint8Array(A),
+    extra = []
+  for (const { kind: name, mask, score } of instances) {
+    const ids = [],
+      votes = new Map()
+    let x0 = N,
+      y0 = N,
+      x1 = 0,
+      y1 = 0
+    for (let i = 0; i < A; i++) {
+      if (!mask[i]) continue
+      ids.push(i)
+      const k = categories[labels[i]]
+      votes.set(k, (votes.get(k) || 0) + 1)
+      x0 = Math.min(x0, cols(i))
+      y0 = Math.min(y0, rows(i))
+      x1 = Math.max(x1, cols(i) + 1)
+      y1 = Math.max(y1, rows(i) + 1)
+    }
+    const part = (k) => (votes.get(k) || 0) / ids.length
+    let kind = name
+    if (name === 'table') {
+      if (part('cabinet') + part('dresser') + part('shelf') > 0.5) continue
+      if (part('coffee') > 0.3) kind = 'coffee'
+      else if (part('desk') > 0.3) kind = 'desk'
+    }
+    if (name === 'chair') kind = ['office', 'ottoman', 'stool', 'bench'].find((k) => part(k) > 0.5) || kind
+    if (name === 'sofa' && part('bed') > 0.6) kind = 'bed'
+    for (const i of ids) covered[i] = 1
+    const [ax, ay] = anchor(mask, ids, (x0 + x1) / 2, (y0 + y1) / 2)
+    extra.push({
+      kind,
+      box: [x0 / N, y0 / N, x1 / N, y1 / N],
+      mask,
+      ax,
+      ay,
+      count: ids.length,
+      certainty: 1 + 2 * score,
+    })
+  }
+  const rest = list.filter((o) => {
+    if (!separated.has(o.kind)) return true
+    let hidden = 0
+    for (let i = 0; i < A; i++) hidden += o.mask[i] & covered[i]
+    return hidden < 0.4 * o.count
+  })
+  return [...extra, ...rest]
+}
+// Matching sets are common. Tag several, but leave space for other furniture.
+const repeats = { chair: 4, office: 2, night: 2, lamp: 2, floor: 2, pendant: 2, art: 2, sofa: 2, bed: 2, stool: 2 }
+export function analyze(values, w, h, instances = []) {
   if (values.length !== 150 * A) throw Error('Invalid segmentation output')
   const labels = new Uint8Array(A),
     conf = new Float32Array(A),
@@ -171,7 +225,7 @@ export function analyze(values, w, h) {
   }
   const deskPixels = labels.reduce((total, k) => total + Number(k === 33), 0)
   if (deskPixels > 92) for (let i = 0; i < A; i++) if (labels[i] === 15) kindAt[i] = 'desk'
-  const list = [],
+  const regions = [],
     seen = new Uint8Array(A)
   for (let i = 0; i < A; i++) {
     if (seen[i] || !kindAt[i]) continue
@@ -231,7 +285,7 @@ export function analyze(values, w, h) {
     const aspect = ((x1 - x0) * w) / ((y1 - y0) * h)
     if (kind === 'lamp') kind = lampKind(labels, x0, y0, x1, y1)
     if (kind === 'stool' && aspect > 2.3) kind = 'bench'
-    list.push({
+    regions.push({
       kind,
       box: [x0 / N, y0 / N, x1 / N, y1 / N],
       mask,
@@ -241,6 +295,7 @@ export function analyze(values, w, h) {
       certainty: certainty / count,
     })
   }
+  const list = fuse(regions, instances, labels)
   const hasDesk = list.some((o) => o.kind === 'desk'),
     hasBed = list.some((o) => o.kind === 'bed'),
     hasCoffee = list.some((o) => o.kind === 'coffee'),
@@ -256,12 +311,13 @@ export function analyze(values, w, h) {
   }
   const objects = []
   if (
+    instances.length ||
     (wall + ceiling + floor) / A > 0.045 ||
     list.some((o) => ['sofa', 'desk', 'bed', 'table'].includes(o.kind) && o.count > 800)
   ) {
     for (const obj of list.sort((a, b) => b.score - a.score)) {
       const same = objects.filter((o) => o.kind === obj.kind)
-      if (same.length && (obj.kind !== 'chair' || same.length >= 2 || same[0].count > 3 * obj.count)) continue
+      if (same.length >= (repeats[obj.kind] || 1) || same[0]?.count > 4 * obj.count) continue
       if (objects.some((o) => Math.hypot(o.ax - obj.ax, o.ay - obj.ay) < 0.085)) continue
       if (obj.kind === 'pillow' && objects.length >= 3) continue
       obj.path = outline(obj.mask, w, h)
