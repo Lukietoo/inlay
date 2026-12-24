@@ -86,7 +86,7 @@ function vision(task, pixels, w, h, progress) {
       engine.onerror = stopEngine
     }
     const id = ++workerTask
-    tasks.set(id, { resolve, reject, progress, timer: setTimeout(stopEngine, 50000) })
+    tasks.set(id, { resolve, reject, progress, timer: setTimeout(stopEngine, 90000) })
     engine.postMessage({ task, id, w, h, pixels }, [pixels.buffer])
   })
 }
@@ -773,6 +773,14 @@ async function decode(file) {
     URL.revokeObjectURL(u)
   }
 }
+// The second look can reorder pieces. Find the one under the tapped tag.
+function samePiece(live, objects) {
+  if (!live) return -1
+  const inside = ({ box }) => live.ax >= box[0] && live.ax <= box[2] && live.ay >= box[1] && live.ay <= box[3]
+  const distance = (o) => Math.hypot(o.ax - live.ax, o.ay - live.ay) + (o.kind === live.kind ? 0 : 0.2)
+  const near = objects.filter(inside).sort((a, b) => distance(a) - distance(b))
+  return objects.indexOf(near[0])
+}
 async function scan(file, capture = null) {
   const id = ++photoJob
   el('scanning').hidden = false
@@ -791,30 +799,29 @@ async function scan(file, capture = null) {
     let failed = false
     const data = await catalog()
     if (id !== photoJob) return
-    let result = capture?.result
-    if (!result) {
-      note('Loading recognition on this device…')
-      const cv = canvas(512, 512),
-        c = cv.getContext('2d')
-      c.drawImage(img, 0, 0, 512, 512)
-      result = await vision('scan', c.getImageData(0, 0, 512, 512).data, img.width, img.height, note).catch(
-        () => {
-          failed = true
-          return {
-            objects: [],
-            plane: [
-              img.width * 0.18,
-              img.height * 0.12,
-              img.width * 0.82,
-              img.height * 0.7,
-              img.width * 0.5,
-              img.height * 0.43,
-              img.width * 0.064,
-            ],
-          }
-        },
-      )
-    }
+    // Live tags use the fast model alone. Look again with both once the view is still.
+    note('Loading recognition on this device…')
+    const cv = canvas(512, 512),
+      c = cv.getContext('2d')
+    c.drawImage(img, 0, 0, 512, 512)
+    const result = await vision('scan', c.getImageData(0, 0, 512, 512).data, img.width, img.height, note).catch(
+      () => {
+        if (capture?.result) return capture.result
+        failed = true
+        return {
+          objects: [],
+          plane: [
+            img.width * 0.18,
+            img.height * 0.12,
+            img.width * 0.82,
+            img.height * 0.7,
+            img.width * 0.5,
+            img.height * 0.43,
+            img.width * 0.064,
+          ],
+        }
+      },
+    )
     if (id !== photoJob) return
     note('Checking store prices…')
     await data.refresh(result.objects.map((o) => o.kind))
@@ -844,8 +851,9 @@ async function scan(file, capture = null) {
     await switchRoom(0)
     later()
     mode(true)
-    if (Number.isInteger(capture?.index) && room.items[capture.index] && rooms[state.room] === room) {
-      openItem(capture.index)
+    const tapped = samePiece(capture?.result?.objects[capture.index], result.objects)
+    if (tapped >= 0 && room.items[tapped] && rooms[state.room] === room) {
+      openItem(tapped)
       return
     }
     const saved = room.items.some((i) => i.offer && !i.offer.live)

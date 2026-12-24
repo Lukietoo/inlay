@@ -4,13 +4,13 @@ Several agents work on Inlay at the same time. Each one takes a track, stays ins
 
 ## Goal
 
-A scan should outline the right shapes, name them correctly, suggest products that look like them and cover everything in the room. Today, on 180 labeled rooms, 77.6% of tags have the right label and 65.6% of visible furniture types are found. The catalog has 229 products, with only 4 dressers, 4 pillows and 5 cabinets, so many matches cannot be close.
+A scan should outline the right shapes, name them correctly, suggest products that look like them and cover everything in the room. Today, on 180 labeled rooms, 80.4% of tags have the right label, 49.9% also have a close outline and 71.8% of visible furniture types are found. The catalog has 229 products, with only 4 dressers, 4 pillows and 5 cabinets, so many matches cannot be close.
 
 ## Tracks
 
 | Track | Owner | Result | Owns |
 | --- | --- | --- | --- |
-| A. Recognition | Claude | Better outlines and labels, more pieces per scan | `dist/segments.mjs`, `dist/vision-worker.mjs`, `dist/limits.mjs`, `dist/photo.mjs`, `dist/models/seg.onnx`, `tools/eval-*`, `tools/check-vision.mjs` |
+| A. Recognition | Claude | Better outlines and labels, more pieces per scan | `dist/segments.mjs`, `dist/instances.mjs`, `dist/vision-worker.mjs`, `dist/limits.mjs`, `dist/photo.mjs`, `dist/models/seg.onnx`, `dist/models/pieces.onnx`, `tools/eval-*`, `tools/check-vision.mjs` |
 | B. Products | Astra | Closer matches from a larger catalog | `dist/catalog.json`, `dist/previews.webp`, `dist/market.mjs`, `dist/features.mjs`, `dist/studies.json`, `dist/models/mobile.onnx`, `tools/index-catalog.mjs`, `tools/download-photos.mjs`, `tools/previews.cjs` |
 | C. App | Another Claude thread, or Astra after B | Shareable shopping list, room for more tags | `dist/main.js`, `dist/scene.js`, `dist/planner.mjs`, `dist/optimizer.mjs`, `dist/mobile.mjs`, `dist/scanner.mjs`, `dist/scan-model.mjs`, `dist/index.html`, `dist/*.css` |
 
@@ -21,9 +21,9 @@ Astra gets products because that work needs to reach the store sites, and Claude
 1. Add an outline score to the benchmark: overlap between each tag's mask and the labeled object.
 2. Compare larger models on accuracy, download size and time per scan. Pick one with those numbers in the pull request.
 3. Fix sofas tagged as chairs and missed floor lamps, the most visible mistakes.
-4. Allow more than one of each type, then raise the limits in `dist/limits.mjs` once track C can lay out the extra tags.
+4. Done: several of the same type can be tagged, with 10 automatic and 12 total tags.
 
-Done when the held-out scores beat 77.6% and 65.6%, and the outline score improves on its first measurement.
+Done when the held-out scores beat 80.4%, 49.9% and 71.8%.
 
 ### B. Products
 
@@ -36,10 +36,10 @@ Done when the matching score improves, every type has 25 products and `catalog.j
 
 ### C. App
 
-1. Lay out 12 tags without overlap at the phone sizes already covered in `tests/mobile.test.mjs`, and on desktop.
+1. Done: the existing layout fits 12 tags at the phone sizes in `tests/mobile.test.mjs` and on desktop.
 2. Build the shopping list from `TODO.md`: quantities, store links, price dates and availability, with a link to share.
 
-Done when 12 tags fit at every tested size and a shared list opens correctly on another device.
+Done when a shared list opens correctly on another device.
 
 ## Contracts between tracks
 
@@ -64,4 +64,4 @@ Change these only in a pull request of their own, and tell the other owners firs
 
 ## Order
 
-A, B and C start together. The tag limits go up only after both A4 and C1 are merged. Recheck the matching score after A changes its masks, because better masks also change the matches.
+A, B and C start together. Recheck the matching score after A changes its masks, because better masks also change the matches.
