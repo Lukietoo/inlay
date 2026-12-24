@@ -57,8 +57,18 @@ export function parseBudget(text) {
 
 export function planRoom(book, items, mask = 0) {
   const indices = items.flatMap((_, i) => (mask & (1 << i) ? [] : [i]))
-  const groups = indices.map((i) => book.find(items[i].kind, items[i].feature, 'similar'))
-  return { ...roomFrontier(groups), indices }
+  const groups = indices.map((i) => {
+    const { kind, feature, locked, offer } = items[i]
+    if (!locked || !offer) return book.find(kind, feature, 'similar')
+    // A locked piece has one choice. A constant score cannot change the ranking.
+    return [{ ...book.current(offer), sim: offer.sim ?? 0 }]
+  })
+  const locked = indices.filter((i) => items[i].locked && items[i].offer)
+  const lockedTotal = groups.reduce(
+    (sum, [p], k) => sum + (locked.includes(indices[k]) && !p.sold ? p.price : 0),
+    0,
+  )
+  return { ...roomFrontier(groups), indices, locked, lockedTotal }
 }
 
 export function studyFeature({ tone, vector }) {

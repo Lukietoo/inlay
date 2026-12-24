@@ -111,6 +111,17 @@ function icon(c, name, x, y, size, col) {
   }
   if (name === 'prev') line([3, -6.8, -3.8, 0, 3, 6.8])
   if (name === 'next') line([-3, -6.8, 3.8, 0, -3, 6.8])
+  if (name === 'lock') {
+    round(c, -7, -1, 14, 10, 2.5, col)
+    c.beginPath()
+    c.arc(0, -3.5, 4.4, Math.PI, 0)
+    c.lineTo(4.4, 0)
+    c.moveTo(-4.4, -3.5)
+    c.lineTo(-4.4, 0)
+    c.strokeStyle = col
+    c.lineWidth = 2.2
+    c.stroke()
+  }
   if (name === 'minus' || name === 'plus') line([-6, 0, 6, 0])
   if (name === 'plus') line([0, -6, 0, 6])
   c.restore()
@@ -422,16 +433,17 @@ function getTags(c, F, room, G, s) {
     font(c, amount, 'Bold')
     const offer = s.preview?.[i]
     const price = offer ? offer.price / 100 : room.items[i][1]
-    const thumb = offer && s.atlas && W >= 370 && !mini ? h - 12 : 0
+    const locked = !s.scanOnly && room.items[i].locked && room.items[i].offer
+    const thumb = Number.isInteger(offer?.tile) && s.atlas && W >= 370 && !mini ? h - 12 : 0
     const w =
-      Math.ceil(Math.max(labelWidth, c.measureText(dollars(price)).width, small ? 53 : 73)) + pad * 2 + thumb
+      Math.ceil(Math.max(labelWidth + (locked ? nameSize + 5 : 0), c.measureText(dollars(price)).width, small ? 53 : 73)) + pad * 2 + thumb
     const tx = limit(F.personal ? bx * W : tall ? bx * W : bx * scale + F.x, w / 2 + 10, W - w / 2 - 10)
     const ty = limit(
       F.personal ? mix(upper, lower, by) : tall ? mix(upper, lower, by) : by * scale + F.y,
       upper,
       lower,
     )
-    return { x, y, tx, ty, w, h, nameSize, amount, pad, active: true, price, offer, thumb }
+    return { x, y, tx, ty, w, h, nameSize, amount, pad, active: true, price, offer, thumb, locked, labelWidth }
   })
   if (s.scanOnly) return scanTagPositions(labels, F, upper, lower)
   // Separate neighboring annotations after changes in screen width or text metrics.
@@ -570,7 +582,7 @@ function drawTags(c, F, room, G, s, buttons) {
     if (!s.preview && L.show > 0.75)
       buttons.push({
         id: 'tag' + i,
-        label: item[0] + ', ' + dollars(item[1]) + (L.included ? ', in estimate' : ', excluded'),
+        label: item[0] + ', ' + dollars(item[1]) + (L.included ? ', in estimate' : ', excluded') + (L.locked ? ', locked' : ''),
         ...rect(bx, by, w, h),
       })
     alpha(c, L.visibility * L.show, () => {
@@ -592,6 +604,15 @@ function drawTags(c, F, room, G, s, buttons) {
       )
       c.restore()
       word(c, item[0], bx + pad, by + h * 0.386, nameSize, 'Sans', L.hot ? '#5f574d' : '#f3f0ea')
+      if (L.locked)
+        icon(
+          c,
+          'lock',
+          bx + pad + L.labelWidth + 5 + nameSize / 2,
+          by + h * 0.386 - nameSize * 0.38,
+          nameSize * 1.15,
+          L.hot ? INK : WHITE,
+        )
       if (L.thumb) thumbnail(c, s.atlas, L.offer.tile, bx + 6, by + 6, L.thumb)
       const value = dollars(L.price)
       word(c, value, bx + pad, by + h * 0.806, amount, 'Bold', L.hot ? INK : WHITE, 'left', -0.38)

@@ -50,11 +50,15 @@ export function createPlanner({ prepare, preview, finish }) {
     else if (s.error) msg = s.error
     else if (!s.frontier) msg = 'Matching the furniture…'
     else if (s.frontier.missing.length) {
-      msg =
-        'Missing matches for ' +
-        s.frontier.missing.map((k) => s.items[s.frontier.indices[k]][0]).join(', ') +
-        '.'
-      detail = 'Check the affected tags and try again.'
+      const missing = s.frontier.missing.map((k) => s.frontier.indices[k])
+      const gone = missing.filter((i) => s.frontier.locked.includes(i))
+      const list = (indices) => indices.map((i) => s.items[i][0]).join(', ')
+      msg = gone.length
+        ? 'Locked but unavailable: ' + list(gone) + '.'
+        : 'Missing matches for ' + list(missing) + '.'
+      detail = gone.length
+        ? 'Unlock it or choose another price, then try again.'
+        : 'Check the affected tags and try again.'
     } else if (!shown) msg = 'Include at least one item first.'
     else {
       const n = shown.picks.length
@@ -64,7 +68,17 @@ export function createPlanner({ prepare, preview, finish }) {
       msg = plan
         ? n + (n === 1 ? ' piece' : ' pieces') + ' · ' + money(cents - plan.total) + ' left'
         : money(cheapest.total - cents) + ' over budget'
+      const { locked, lockedTotal } = s.frontier
+      if (!plan && lockedTotal > cents)
+        msg = (locked.length === 1 ? 'Locked piece is ' : 'Locked pieces are ') + money(lockedTotal - cents) + ' over budget'
       detail = (s.busy ? 'Checking stores…' : availability) + ' · Before tax and shipping'
+      if (locked.length)
+        detail =
+          (locked.length === 1 ? s.items[locked[0]][0] : locked.length + ' pieces') +
+          ' locked at ' +
+          money(lockedTotal) +
+          ' · ' +
+          detail
       if (s.colorOnly) detail += ' · Includes color-only matches'
     }
     el('plan-status').textContent = msg

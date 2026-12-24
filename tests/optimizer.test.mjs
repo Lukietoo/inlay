@@ -78,6 +78,79 @@ test('preserve excluded slots and charge only included pieces', () => {
 })
 
 for (const [r, items] of studies.entries())
+  test('room ' + (r + 1) + ' keeps a locked piece and spends the rest as well as exhaustive search', () => {
+    // Lock the priciest option of the first piece and the cheapest of the last.
+    const groups = items.map((i) => book.find(i.kind, i.feature))
+    const byPrice = groups.map((g) => [...g].sort((a, b) => a.price - b.price))
+    const last = items.length - 1
+    const locks = new Map([
+      [0, byPrice[0].at(-1)],
+      [last, byPrice[last][0]],
+    ])
+    const locked = items.map((item, i) => (locks.has(i) ? { ...item, locked: true, offer: locks.get(i) } : item))
+    const f = planRoom(book, locked)
+    assert.deepEqual(f.locked, [0, last])
+    assert.equal(f.lockedTotal, locks.get(0).price + locks.get(last).price)
+    let sets = [{ total: 0, score: 0 }]
+    groups.forEach((g, i) => {
+      const options = locks.has(i) ? [locks.get(i)] : g
+      sets = sets.flatMap((s) => options.map((p) => ({ total: s.total + p.price, score: s.score + p.sim })))
+    })
+    for (const limit of [50000, 100000, 150000, 250000, 500000, 1000000]) {
+      const best = sets
+        .filter((s) => s.total <= limit)
+        .reduce((a, b) => (!a || b.score > a.score + 1e-9 ? b : a), null)
+      const plan = fitBudget(f, limit)
+      assert.equal(!!plan, !!best)
+      if (!plan) continue
+      assert.ok(plan.total <= limit && Math.abs(plan.score - best.score) < 1e-9)
+      for (const [i, offer] of locks) assert.equal(plan.picks[i].id, offer.id)
+      assert.equal(
+        plan.picks.reduce((sum, p) => sum + p.price, 0),
+        plan.total,
+      )
+    }
+  })
+
+test('locks follow the current store price, and a sold out lock blocks the plan', async () => {
+  const data = read('catalog')
+  const [a, b] = data.items.filter((p) => p.host === data.items[0].host)
+  const reply = (sold) => async (url, init) =>
+    Response.json({
+      data: {
+        nodes: JSON.parse(init.body).variables.ids.map((id) => {
+          const p = [a, b].find((x) => id.endsWith('/' + x.id))
+          return {
+            id,
+            availableForSale: !(sold && p === a),
+            price: { amount: '321.09', currencyCode: 'USD' },
+            title: p.variant,
+            product: { title: p.name, onlineStoreUrl: p.url },
+          }
+        }),
+      },
+    })
+  for (const sold of [false, true]) {
+    const small = createCatalog({ ...data, items: [a, b] }, reply(sold))
+    const offer = small.current({ host: a.host, id: a.id })
+    const items = [{ kind: a.kind, feature: { tone: a.tone }, locked: true, offer }]
+    assert.equal(planRoom(small, items).lockedTotal, a.price)
+    await small.refresh([a.kind])
+    const f = planRoom(small, items)
+    if (sold) assert.deepEqual([f.missing, f.locked, f.lockedTotal, f.plans], [[0], [0], 0, []])
+    else assert.equal(f.lockedTotal, 32109)
+  }
+})
+
+test('a removed piece ignores its lock, and an outside listing can be locked', () => {
+  const offer = { id: 'ebay-1', price: 4200, marketplace: true, live: true }
+  const items = [{ ...studies[0][0], locked: true, offer }, studies[0][1]]
+  assert.equal(planRoom(book, items).lockedTotal, 4200)
+  assert.equal(planRoom(book, items).plans[0].picks[0].id, 'ebay-1')
+  assert.deepEqual(planRoom(book, items, 1).locked, [])
+})
+
+for (const [r, items] of studies.entries())
   test('room ' + (r + 1) + ' matches exhaustive search at every cost boundary', () => {
     const groups = items.map((i) => book.find(i.kind, i.feature, 'similar'))
     const f = planRoom(book, items)
