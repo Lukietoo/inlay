@@ -94,13 +94,25 @@ test('Choose visually similar products before sorting by unit price', () => {
       price: [360, 200, 650, 500, 120, 320, 10, 1][i],
     }))
   assert.deepEqual(
-    selectMatches(rows, 'coffee', f).map((p) => p.price),
+    selectMatches(rows, 'coffee', f, 'price').map((p) => p.price),
     [120, 200, 320, 360, 500, 650],
   )
-  assert.equal(selectMatches(rows, 'coffee', f, 'similar')[0].id, 0)
+  assert.equal(selectMatches(rows, 'coffee', f)[0].id, 0)
   assert.equal(selectMatches(rows, 'sofa', f).length, 0)
   const vec = describe([1, 2, 3], new Uint8Array([160, 152, 136, 255]))
   assert.ok(similarity(vec, vec) > 0.999)
+})
+test('Scanned pieces are priced from the closest match, not the cheapest', () => {
+  const feature = { tone: [162, 115, 82] }
+  const rows = [
+    { id: 'cheap', kind: 'coffee', url: 'a', tone: [150, 100, 70], price: 2399 },
+    { id: 'close', kind: 'coffee', url: 'b', tone: [162, 115, 82], price: 24581 },
+  ]
+  const data = { find: (kind, f, sort) => selectMatches(rows, kind, f, sort) }
+  const result = { plane: [], objects: [{ kind: 'coffee', feature, ax: 0.5, ay: 0.5, box: [0, 0, 1, 1] }] }
+  const [item] = personalRoom({ width: 100, height: 100 }, result, data).items
+  assert.equal(item.offer.id, 'close')
+  assert.equal(item[1], 245.81)
 })
 test('A plain wall yields no tags. A sofa region produces a scaled contour with an internal anchor', () => {
   const n = 128 * 128,

@@ -61,7 +61,7 @@ export function storeLink(host, source, id) {
   }
 }
 export const compare = (a, b) => a.price - b.price || b.sim - a.sim
-export function selectMatches(rows, kind, feature, sort = 'price') {
+export function selectMatches(rows, kind, feature, sort = 'similar') {
   const ranked = rows
     .filter((i) => i.kind === kind && i.url && !i.sold)
     .map((i) => ({ ...i, sim: similarity(feature, i) }))
