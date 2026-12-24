@@ -1,0 +1,189 @@
+// npm install --no-save @napi-rs/canvas@0.1.100
+// python3 tools/eval-rooms.py /tmp/rooms
+// MATCH_ROOMS=/tmp/rooms node --test tests/products.test.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { createCatalog, names } from '../dist/market.mjs'
+import { cutout, describe, tensorBytes } from '../dist/features.mjs'
+import { instanceInput, instanceSize, readInstances } from '../dist/instances.mjs'
+import { analyze } from '../dist/segments.mjs'
+
+// Measure visible foreground independently of the ranking weights and embeddings.
+// Both crops and preview tiles are centered on white at the same resolution.
+function grade(kinds, kind, a, b) {
+  let intersection = 0,
+    union = 0
+  const sums = [
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+  ]
+  function foreground(p, i, s) {
+    if (Math.min(p[i], p[i + 1], p[i + 2]) > 240) return false
+    for (let c = 0; c < 3; c++) s[c] += p[i + c]
+    s[3]++
+    return true
+  }
+  for (let i = 0; i < a.length; i += 4) {
+    const x = foreground(a, i, sums[0]),
+      y = foreground(b, i, sums[1])
+    if (x || y) union++
+    if (x && y) intersection++
+  }
+  const [x, y] = sums
+  const delta = [0, 1, 2].map((c) => x[c] / x[3] - y[c] / y[3])
+  return {
+    type: Number(kinds.includes(kind)),
+    shape: intersection / (union || 1),
+    color: x[3] && y[3] ? 1 - Math.hypot(...delta) / (255 * Math.sqrt(3)) : 0,
+  }
+}
+
+test('Matching measures type, silhouette overlap and color independently', () => {
+  const white = [255, 255, 255, 255],
+    black = [0, 0, 0, 255],
+    red = [255, 0, 0, 255]
+  const a = [...black, ...white]
+  assert.deepEqual(grade(['office', 'chair'], 'chair', a, a), { type: 1, shape: 1, color: 1 })
+  const score = grade(['office'], 'chair', a, [...red, ...red])
+  assert.equal(score.type, 0)
+  assert.equal(score.shape, 0.5)
+  assert.ok(Math.abs(score.color - (1 - 1 / Math.sqrt(3))) < 1e-6)
+  assert.equal(grade(['chair'], 'chair', a, [...white, ...white]).color, 0)
+})
+
+const folder = process.env.MATCH_ROOMS
+test('Compare the top three listings for held-out room detections', { skip: !folder }, async (t) => {
+  const { createCanvas, loadImage, ImageData } = createRequire(import.meta.url)('@napi-rs/canvas')
+  const { default: ort } = await import('../dist/models/ort.wasm.min.mjs')
+  const asset = (path) => new URL('../dist/' + path, import.meta.url)
+  const catalog = createCatalog(JSON.parse(readFileSync(asset('catalog.json'))))
+  const atlas = await loadImage(readFileSync(asset('previews.webp')))
+  ort.env.wasm.numThreads = 1
+  ort.env.wasm.wasmPaths = asset('models/').href
+  const load = (name) =>
+    ort.InferenceSession.create(readFileSync(asset('models/' + name + '.onnx')), {
+      executionProviders: ['wasm'],
+    })
+  const seg = await load('seg'),
+    pieces = await load('pieces'),
+    mobile = await load('mobile')
+  t.after(() => Promise.all([seg.release(), pieces.release(), mobile.release()]))
+  async function infer(model, pixels, size) {
+    const input = new ort.Tensor('float32', tensorBytes(pixels, size), [1, 3, size, size])
+    const out = await model.run({ pixel_values: input })
+    const data =
+      model === pieces ? readInstances(out.logits.data, out.pred_masks.data) : out.logits.data.slice()
+    input.dispose()
+    for (const value of Object.values(out)) value.dispose()
+    return data
+  }
+  // Sample by the annotated object, before looking at predictions or products.
+  // Take the largest object per kind per room, up to six rooms per kind.
+  const rooms = JSON.parse(readFileSync(join(folder, 'rooms.json'))).filter((r) => r.split === 'test')
+  const targets = new Map()
+  for (const kind of Object.keys(names)) {
+    const largest = rooms
+      .map((room) => {
+        const obj = room.objects.filter((o) => o.kinds[0] === kind).sort((a, b) => b.area - a.area)[0]
+        return { room, obj }
+      })
+      .filter((x) => x.obj?.area >= 100)
+      .sort((a, b) => b.obj.area - a.obj.area)
+    for (const { room, obj } of largest.slice(0, 6)) {
+      if (!targets.has(room)) targets.set(room, [])
+      targets.get(room).push(obj)
+    }
+  }
+  const ctx = createCanvas(512, 512).getContext('2d')
+  const crops = []
+  for (const [room, objects] of targets) {
+    const image = await loadImage(join(folder, room.name + '.jpg'))
+    ctx.drawImage(image, 0, 0, 512, 512)
+    const pixels = ctx.getImageData(0, 0, 512, 512).data
+    const instances = await infer(pieces, instanceInput(pixels), instanceSize)
+    const tags = analyze(await infer(seg, pixels, 512), image.width, image.height, instances).objects
+    const owner = readFileSync(join(folder, room.name + '.gt'))
+    for (const obj of objects) {
+      const id = room.objects.indexOf(obj)
+      let best,
+        overlap = 0
+      for (const tag of tags) {
+        let hit = 0
+        for (let i = 0; i < owner.length; i++) if (owner[i] === id && tag.mask[i]) hit++
+        const iou = hit / (obj.area + tag.count - hit)
+        if (iou > overlap) {
+          best = tag
+          overlap = iou
+        }
+      }
+      // Require a localized crop but keep classification mistakes in the score.
+      if (overlap <= 0.5) continue
+      const rgba = cutout(pixels, image.width, image.height, best.box, best.mask)
+      const feature = describe(await infer(mobile, rgba, 224), rgba)
+      const matches = catalog.find(best.kind, feature).slice(0, 3)
+      assert.equal(matches.length, 3, best.kind)
+      crops.push({ room: room.name, id, kinds: obj.kinds, rgba, matches })
+    }
+  }
+  assert.ok(crops.length >= 50, 'Need at least 50 localized crops, got ' + crops.length)
+  const sheet = createCanvas(4 * 160, 168 * crops.length)
+  const c = sheet.getContext('2d'),
+    patch = createCanvas(224, 224)
+  c.fillStyle = 'white'
+  c.fillRect(0, 0, sheet.width, sheet.height)
+  c.fillStyle = 'black'
+  c.font = '12px sans-serif'
+  const percent = (x) => (100 * x).toFixed(2)
+  const rows = []
+  for (const [i, crop] of crops.entries()) {
+    const y = i * 168
+    patch.getContext('2d').putImageData(new ImageData(crop.rgba, 224, 224), 0, 0)
+    c.drawImage(patch, 0, y, 128, 128)
+    c.fillText(crop.room + ' #' + crop.id, 0, y + 141)
+    c.fillText(crop.kinds.join('/'), 0, y + 156)
+    const ref = c.getImageData(0, y, 128, 128).data
+    for (const [j, p] of crop.matches.entries()) {
+      const x = (j + 1) * 160
+      c.drawImage(atlas, (p.tile % 16) * 128, Math.floor(p.tile / 16) * 128, 128, 128, x, y, 128, 128)
+      const scores = grade(crop.kinds, p.kind, ref, c.getImageData(x, y, 128, 128).data)
+      c.fillText(p.kind + ' ' + p.id, x, y + 141)
+      c.fillText(
+        'T / S / C   ' +
+          Object.values(scores)
+            .map((n) => Math.round(n * 100))
+            .join(' / '),
+        x,
+        y + 156,
+      )
+      rows.push({
+        room: crop.room,
+        object: crop.id,
+        kinds: crop.kinds,
+        kind: p.kind,
+        rank: j + 1,
+        id: p.id,
+        ...scores,
+      })
+    }
+  }
+  const means = ['type', 'shape', 'color'].map((k) => rows.reduce((sum, r) => sum + r[k], 0) / rows.length)
+  const score = means.reduce((a, b) => a + b) / 3
+  const out = join(folder, 'matches')
+  writeFileSync(out + '.png', sheet.toBuffer('image/png'))
+  writeFileSync(
+    out + '.json',
+    JSON.stringify({ score, type: means[0], shape: means[1], color: means[2], rows }, null, 2),
+  )
+  console.log(
+    out,
+    crops.length,
+    'crops,',
+    rows.length,
+    'matches. Type, shape, color, mean (%)',
+    ...means.map(percent),
+    percent(score),
+  )
+})
