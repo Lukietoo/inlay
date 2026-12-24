@@ -77,13 +77,34 @@ export function moved(a, b) {
 }
 
 // Place chips next to a detection without covering the controls or earlier chips.
+// A crowded view falls back to an even grid, with smaller chips when space is short.
 export function positionTags(objects, frame, area) {
-  const w = area.width < 460 ? 112 : 135,
-    h = area.width < 460 ? 48 : 52
+  const small = area.width < 460
+  const regular = { w: small ? 112 : 135, h: small ? 48 : 52 }
+  if (area.bottom - area.top < 40 || area.width < regular.w + 20) return []
+  const beside = placeBeside(objects, frame, area, regular)
+  if (beside.length === objects.length) return beside
+  let best = beside
+  for (const size of [regular, { w: 112, h: 48 }, { w: 104, h: 40, compact: true }]) {
+    const grid = placeOnGrid(objects, frame, area, size)
+    if (grid.length > best.length) best = grid
+    if (best.length === objects.length) break
+  }
+  return best
+}
+
+const between = (n, lo, hi) => Math.max(lo, Math.min(hi, n))
+function chip(o, index, frame, { w, h, compact = false }, left, top) {
+  const x = frame.left + o.ax * frame.w,
+    y = frame.top + o.ay * frame.h
+  return { index, x, y, left, top, w, h, compact, cx: between(x, left, left + w), cy: between(y, top, top + h) }
+}
+
+function placeBeside(objects, frame, area, size) {
+  const { w, h } = size
   const boxes = [],
     gap = 7
-  if (area.bottom - area.top < h || area.width < w + 20) return boxes
-  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n))
+  if (area.bottom - area.top < h) return boxes
   for (const [index, o] of objects.entries()) {
     const x = frame.left + o.ax * frame.w,
       y = frame.top + o.ay * frame.h
@@ -91,17 +112,42 @@ export function positionTags(objects, frame, area) {
     const choices = []
     for (const dx of [side, -side, 0]) {
       for (const dy of [0, -1, 1, -2, 2, -3, 3]) {
-        const left = clamp(x + (dx === 1 ? 17 : dx === -1 ? -w - 17 : -w / 2), 10, area.width - w - 10)
-        const top = clamp(y - h / 2 + dy * (h + gap), area.top, area.bottom - h)
+        const left = between(x + (dx === 1 ? 17 : dx === -1 ? -w - 17 : -w / 2), 10, area.width - w - 10)
+        const top = between(y - h / 2 + dy * (h + gap), area.top, area.bottom - h)
         if (boxes.some((b) => Math.abs(left - b.left) < w + gap && Math.abs(top - b.top) < h + gap)) continue
-        const cx = clamp(x, left, left + w),
-          cy = clamp(y, top, top + h)
-        const cost = Math.abs(Math.hypot(cx - x, cy - y) - 18) + Math.abs(dy) * 3
-        choices.push({ index, x, y, left, top, w, h, cx, cy, cost })
+        const box = chip(o, index, frame, size, left, top)
+        const cost = Math.abs(Math.hypot(box.cx - x, box.cy - y) - 18) + Math.abs(dy) * 3
+        choices.push({ ...box, cost })
       }
     }
     choices.sort((a, b) => a.cost - b.cost)
     if (choices.length) boxes.push(choices[0])
+  }
+  return boxes
+}
+
+function placeOnGrid(objects, frame, area, size) {
+  const { w, h } = size,
+    gap = 6,
+    height = area.bottom - area.top
+  const cols = Math.floor((area.width - 20 + gap) / (w + gap)),
+    rows = Math.floor((height + gap) / (h + gap))
+  const slots = []
+  for (let i = 0; i < cols; i++)
+    for (let j = 0; j < rows; j++)
+      slots.push({
+        left: 10 + (cols === 1 ? 0.5 : i / (cols - 1)) * (area.width - 20 - w),
+        top: area.top + (rows === 1 ? 0.5 : j / (rows - 1)) * (height - h),
+      })
+  const boxes = []
+  const order = [...objects.entries()].slice(0, slots.length).sort(([, a], [, b]) => a.ay - b.ay)
+  for (const [index, o] of order) {
+    const x = frame.left + o.ax * frame.w,
+      y = frame.top + o.ay * frame.h
+    const cost = (s) => Math.hypot(s.left + w / 2 - x, s.top + h / 2 - y)
+    const slot = slots.reduce((a, b) => (cost(b) < cost(a) ? b : a))
+    slots.splice(slots.indexOf(slot), 1)
+    boxes.push(chip(o, index, frame, size, slot.left, slot.top))
   }
   return boxes
 }

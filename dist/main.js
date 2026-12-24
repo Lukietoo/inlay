@@ -5,6 +5,8 @@ import { personalRoom, manualPiece, rebuild } from './photo.mjs'
 import { studyFeature } from './optimizer.mjs'
 import { createPlanner } from './planner.mjs'
 import { createScanner } from './scanner.mjs'
+import { createList } from './list.mjs'
+import { listFromHash } from './shopping.mjs'
 import { useScanner, setupMobile, resultSummary } from './mobile.mjs'
 const scanOnly = useScanner({
   search: location.search,
@@ -168,6 +170,52 @@ el('budget').onclick = () => {
   mode(true)
   planner.open(rooms[state.room], state.excluded)
 }
+// Quantities the shopper changed in each room's list, kept until the page closes.
+const quantities = new WeakMap()
+const shopping = createList({
+  catalog,
+  async thumbnail(cv, tile) {
+    await atlas.decode().catch(() => {})
+    if (atlas.naturalWidth) thumbnail(cv.getContext('2d'), atlas, tile, 0, 0, 128)
+  },
+  // Keep the room total in step with prices the list has just checked.
+  refreshed(data) {
+    let changed = false
+    for (const item of rooms[state.room].items) {
+      const now = item.offer && data.current(item.offer)
+      if (!now || now.sold || (now.price === item.offer.price && now.live === item.offer.live)) continue
+      item.offer = now
+      item[1] = now.price / 100
+      changed = true
+    }
+    if (changed) reprice()
+  },
+  closed(shared) {
+    if (shared) history.replaceState(null, '', location.pathname + location.search)
+    else el(scanOnly ? 'scan-list' : 'shopping').focus({ preventScroll: true })
+  },
+})
+async function openList() {
+  if (!nowReady || modal || placing || planner.active || shopping.active || requested !== state.room) return
+  const room = rooms[state.room]
+  try {
+    const data = await catalog()
+    if (room !== rooms[state.room] || modal || planner.active || shopping.active) return
+    if (!quantities.has(room)) quantities.set(room, new Map())
+    await shopping.openRoom(room, state.excluded, quantities.get(room), data)
+  } catch {
+    notify('Could not load the shopping list. Try again.')
+  }
+}
+el('shopping').onclick = openList
+el('scan-list').onclick = openList
+function openSharedList() {
+  const code = listFromHash(location.hash)
+  if (code === null) return
+  scanner.stop()
+  shopping.openShared(code)
+}
+window.addEventListener('hashchange', openSharedList)
 function canvas(w, h) {
   const a = document.createElement('canvas')
   a.width = w
@@ -496,6 +544,10 @@ function syncTools() {
   budget.style.top = btn.style.top
   budget.style.height = btn.style.height
   budget.style.right = parseFloat(btn.style.right) + btn.offsetWidth + 8 + 'px'
+  const list = el('shopping')
+  list.style.top = btn.style.top
+  list.style.height = btn.style.height
+  list.style.right = parseFloat(budget.style.right) + budget.offsetWidth + 8 + 'px'
   pin.hidden = state.room !== 3 || !state.priceMode || rooms[3].items.length >= maxTags
   pin.style.bottom = H - F.bottom + (F.phone ? 7 : F.mini ? 1 : 7) + 'px'
   pin.style.right = 'auto'
@@ -720,6 +772,7 @@ function acceptsImage() {
     !scanner.active &&
     !kinds.open &&
     !planner.active &&
+    !shopping.active &&
     (!picker.open || el('scanning').hidden)
   )
 }
@@ -1055,6 +1108,7 @@ window.addEventListener('keydown', (e) => {
     kinds.open ||
     picker.open ||
     planner.active ||
+    shopping.active ||
     scanner.active
   )
     return
@@ -1162,6 +1216,7 @@ if (scanOnly) {
   measure()
 } else getAsset(0, innerWidth / innerHeight < 1.2).catch(() => {})
 window.addEventListener('resize', measure)
+openSharedList()
 Promise.allSettled(
   ['400 16px InlaySans', '700 16px InlayBold', '400 48px InlaySerif'].map((f) => document.fonts.load(f)),
 ).then(() => {

@@ -31,6 +31,7 @@ export function setupMobile(el, dismissItem) {
   el('start').hidden = true
   el('budget').hidden = true
   el('imports').hidden = true
+  el('shopping').hidden = true
   el('demo').remove()
   el('choice').hidden = true
   el('sources').prepend(el('failure'), el('open-camera'), el('openPhoto'), el('fileInput'))
