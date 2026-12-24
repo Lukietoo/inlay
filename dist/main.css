@@ -300,6 +300,10 @@ h3 {
 .light {
   border: 1px solid #c8c4ba;
 }
+#lock[aria-pressed='true'] {
+  background: #e6dfd1;
+  border-color: #8d8472;
+}
 .light:hover,
 .x:hover {
   background: #eeeae2;

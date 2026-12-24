@@ -278,6 +278,11 @@ function updateItem() {
   el('piece-info').textContent = info
   el('toggle').textContent = included ? 'Remove from total' : 'Add to total'
   el('toggle').hidden = item[1] == null
+  // Locks only affect the budget, which the phone scanner does not offer.
+  el('lock').hidden = scanOnly || !item.offer
+  el('lock').setAttribute('aria-pressed', String(!!item.locked))
+  el('lock').textContent = item.locked ? 'Locked' : 'Lock'
+  el('lock').setAttribute('aria-label', 'Lock ' + item[0] + ' in the budget')
   for (const name of ['eBay', 'Amazon'])
     el(name.toLowerCase()).href = marketURL(name, item.kind, item.feature)
   drawCrop()
@@ -403,7 +408,7 @@ function paintOffers(data, item, waiting, extra = []) {
       masks[state.room] &= ~(1 << state.selected)
       reprice()
       closeItem()
-      notify(p.shop + ' · ' + dollars(item[1]) + ' included')
+      notify(p.shop + ' · ' + dollars(item[1]) + (item.locked ? ' locked in' : ' included'))
     }
   }
 }
@@ -427,6 +432,7 @@ async function compareItem() {
       if (!current || current.price !== item.offer.price || current.live !== item.offer.live) {
         const previous = item[1]
         item.offer = current
+        if (!current) item.locked = false
         item[1] = current ? current.price / 100 : null
         reprice()
         updateItem()
@@ -459,6 +465,12 @@ el('toggle').onclick = () => {
     reprice()
     closeItem()
   }
+}
+el('lock').onclick = () => {
+  if (!modal || !entry()?.offer) return
+  entry().locked = !entry().locked
+  updateItem()
+  later()
 }
 function act(id) {
   if (!nowReady || modal || placing) return
@@ -1014,6 +1026,7 @@ el('saveKind').onclick = async () => {
     item.kind = kind
     item[0] = names[kind]
     item.offer = data.find(kind, item.feature)[0]
+    item.locked = false
     item[1] = item.offer ? item.offer.price / 100 : null
     masks[3] &= ~(1 << index)
     reprice()

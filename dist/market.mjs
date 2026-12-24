@@ -173,6 +173,9 @@ export function createCatalog(data, fetcher = fetch) {
   }
   return {
     date: data.date,
+    // The latest price and stock for one saved choice. Listings from outside
+    // the catalog cannot be refreshed and come back as they were chosen.
+    current: (offer) => byShop.get(offer.host)?.find((p) => p.id === offer.id) ?? offer,
     find: (kind, feature, sort) => selectMatches([...byShop.values()].flat(), kind, feature, sort),
     refresh: (kinds) =>
       Promise.all(
