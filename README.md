@@ -70,6 +70,23 @@ node tools/check-vision.mjs /path/to/room.jpg
 
 The default check processes three landscape images and three portrait compositions without loading the staged outlines. It prints detected categories, plan counts and totals. This is a pipeline check. It does not establish recognition accuracy on unseen rooms. Portrait images and partially hidden furniture can lead to missed or mistaken detections.
 
+### Recognition accuracy
+
+The recognition check scores the scanner on 348 labeled room photos from the ADE20K validation split, which the model was not trained on. The labeling rules were tuned on 168 of them. These results are for the other 180.
+
+| Version | Tags with the right label | Visible furniture types found |
+| --- | ---: | ---: |
+| Before | 71.3% (533 of 748) | 61.5% (483 of 786) |
+| Now | 77.6% (570 of 735) | 65.6% (516 of 786) |
+
+Sofas mistaken for chairs and floor lamps mistaken for table lamps are still common. The first command needs Python with pyarrow, NumPy and Pillow, and downloads about 470 MB.
+
+```sh
+python3 tools/eval-rooms.py /tmp/rooms
+node tools/eval-recognition.mjs /tmp/rooms
+```
+
+
 ## Marketplace access
 
 Amazon and eBay have separate price-sorted search links. Those searches do not feed the room optimizer. An optional eBay Browse API adapter for the local server accepts environment variables `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` for an approved application. It has been tested with simulated responses. The static build contains no secrets.
