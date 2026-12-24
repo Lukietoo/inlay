@@ -12,6 +12,7 @@ const categories = {
   30: 'chair',
   31: 'chair',
   33: 'desk',
+  35: 'cabinet',
   36: 'lamp',
   39: 'pillow',
   44: 'dresser',
@@ -22,6 +23,7 @@ const categories = {
   75: 'office',
   85: 'pendant',
   97: 'ottoman',
+  99: 'cabinet',
   100: 'art',
   110: 'stool',
   131: 'throw',
@@ -46,6 +48,15 @@ const priorities = {
   pillow: 0.25,
   cabinet: 0.65,
 }
+// Classes that sell as the same product share one score. An armchair split
+// between "chair", "armchair" and "seat" would otherwise lose to its rivals.
+const groupOf = Array.from({ length: 150 }, (_, j) => {
+  const same = Object.keys(categories).find((k) => categories[k] === categories[j])
+  return categories[j] ? Number(same) : j
+})
+// Surfaces a table lamp stands on. Shelves are left out because they are often
+// the wall behind a floor lamp.
+const supports = new Set([10, 15, 33, 44, 64, 99])
 const N = 128,
   A = N * N
 const cols = (i) => i % N,
@@ -108,6 +119,27 @@ function anchor(mask, ids, cx, cy) {
     }
   return [(cols(index) + 0.5) / N, (rows(index) + 0.5) / N]
 }
+// The model has one lamp class. Hanging lamps start near the ceiling. A lamp
+// with a surface under it is a table lamp. A floor lamp has only floor there.
+function lampKind(labels, x0, y0, x1, y1) {
+  if (y0 < 16 && y1 < 50) return 'pendant'
+  const mid = Math.floor((x0 + x1) / 2)
+  for (let y = y1; y < N; y++) {
+    const below = labels[y * N + mid]
+    if (supports.has(below)) return 'lamp'
+    if (below === 3 || below === 28) return 'floor'
+  }
+  return 'lamp'
+}
+// The model calls most small tables "table". The furniture around one says
+// whether it is a nightstand, a coffee table, a desk or a dining table.
+function tableKind(o, { hasDesk, hasSofa, bedArea, hasCoffee }) {
+  const aspect = (o.box[2] - o.box[0]) / (o.box[3] - o.box[1])
+  if (bedArea > 800) return 'night'
+  if (hasDesk) return 'desk'
+  if (hasSofa && o.ay > 0.56) return hasCoffee && o.count < 350 ? 'night' : 'coffee'
+  return o.count < 170 && aspect < 2.6 ? 'night' : 'table'
+}
 export function analyze(values, w, h) {
   if (values.length !== 150 * A) throw Error('Invalid segmentation output')
   const labels = new Uint8Array(A),
@@ -116,20 +148,21 @@ export function analyze(values, w, h) {
   let wall = 0,
     floor = 0,
     ceiling = 0
+  const share = new Float64Array(150)
   for (let i = 0; i < A; i++) {
-    let label = 0,
-      hi = -Infinity,
-      second = -Infinity
+    let hi = -Infinity
+    for (let j = 0; j < 150; j++) hi = Math.max(hi, values[j * A + i])
+    share.fill(0)
     for (let j = 0; j < 150; j++) {
-      const v = values[j * A + i]
-      if (v > hi) {
-        second = hi
-        hi = v
-        label = j
-      } else if (v > second) second = v
+      const gap = values[j * A + i] - hi
+      if (gap > -12) share[groupOf[j]] += Math.exp(gap)
     }
+    let label = 0,
+      second = 0
+    for (let j = 1; j < 150; j++) if (share[j] > share[label]) label = j
+    for (let j = 0; j < 150; j++) if (j !== label) second = Math.max(second, share[j])
     labels[i] = label
-    conf[i] = hi - second
+    conf[i] = Math.log(share[label] / Math.max(second, 1e-9))
     kindAt[i] = categories[label]
     if (!label) wall++
     if (label === 3) floor++
@@ -183,7 +216,7 @@ export function analyze(values, w, h) {
       }[kind] || 59
     if (
       count < minArea ||
-      certainty / count < (kind === 'desk' ? 0.22 : 0.46) ||
+      certainty / count < (kind === 'desk' ? 0.22 : 0.6) ||
       x1 - x0 < 4 ||
       y1 - y0 < 4 ||
       count > A * 0.88
@@ -195,14 +228,8 @@ export function analyze(values, w, h) {
       cy = (y1 + y0) / 2
     const [ax, ay] = anchor(mask, ids, cx, cy)
     const aspect = ((x1 - x0) * w) / ((y1 - y0) * h)
-    if (kind === 'lamp' && cy < 41) kind = 'pendant'
-    if (
-      kind === 'lamp' &&
-      (y1 - y0 > 37 || y1 > 91 || ((ax < 0.25 || ax > 0.75) && ay < 0.46 && aspect > 0.7 && aspect < 1.35))
-    )
-      kind = 'floor'
+    if (kind === 'lamp') kind = lampKind(labels, x0, y0, x1, y1)
     if (kind === 'stool' && aspect > 2.3) kind = 'bench'
-    if (kind === 'table' && count < 170 && aspect < 2.6) kind = 'night'
     list.push({
       kind,
       box: [x0 / N, y0 / N, x1 / N, y1 / N],
@@ -215,13 +242,13 @@ export function analyze(values, w, h) {
   }
   const hasDesk = list.some((o) => o.kind === 'desk'),
     hasBed = list.some((o) => o.kind === 'bed'),
+    hasCoffee = list.some((o) => o.kind === 'coffee'),
+    bedArea = list.reduce((sum, o) => sum + (o.kind === 'bed' ? o.count : 0), 0),
     hasSofa = list.some((o) => o.kind === 'sofa')
   for (const o of list) {
     if (o.kind === 'stool' && hasBed) o.kind = 'bench'
     if ((o.kind === 'bench' || o.kind === 'stool') && hasDesk) o.kind = 'office'
-    if (o.kind === 'table' && hasDesk) o.kind = 'desk'
-    if (o.kind === 'table' && hasSofa && o.ay > 0.56) o.kind = 'coffee'
-    if (o.kind === 'table' && hasBed && o.count < 380) o.kind = 'night'
+    if (o.kind === 'table') o.kind = tableKind(o, { hasDesk, hasSofa, bedArea, hasCoffee })
     if (o.kind === 'chair' && hasDesk && !hasSofa) o.kind = 'office'
     if (o.kind === 'bed' && hasSofa && o.count < 400) o.kind = 'sofa'
     o.score = Math.sqrt(o.count) * (priorities[o.kind] || 1) * clamp(o.certainty, 1, 3)

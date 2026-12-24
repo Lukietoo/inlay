@@ -129,6 +129,38 @@ test('A plain wall yields no tags. A sofa region produces a scaled contour with 
   assert.ok(room.items[0].offer.price > 0)
   assert.equal(room.wide.points.length, room.wide.silhouettes.length)
 })
+// Paint rectangles of ADE20K classes onto a wall and read back the tag names.
+function scene(...boxes) {
+  const n = 128 * 128,
+    v = new Float32Array(n * 150)
+  v.fill(8, 0, n)
+  for (const [x0, y0, x1, y1, ...classes] of boxes)
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) for (const k of classes) v[k * n + y * 128 + x] = 12
+  return analyze(v, 1280, 960).objects.map((o) => o.kind)
+}
+const [FLOOR, BED, TABLE, SOFA, LAMP] = [3, 7, 15, 23, 36]
+test('Lamps are named by what is under them', () => {
+  const ground = [0, 100, 128, 128, FLOOR]
+  assert.deepEqual(scene(ground, [60, 2, 72, 14, LAMP]), ['pendant'])
+  assert.deepEqual(scene(ground, [60, 40, 72, 60, LAMP]), ['floor'])
+  assert.ok(scene(ground, [60, 40, 72, 60, LAMP], [40, 62, 90, 90, TABLE]).includes('lamp'))
+})
+test('Small tables take their name from the furniture around them', () => {
+  const table = [100, 80, 122, 104, TABLE]
+  assert.ok(scene([10, 60, 90, 110, BED], table).includes('night'))
+  assert.ok(scene([10, 60, 90, 100, SOFA], [30, 104, 80, 124, TABLE]).includes('coffee'))
+  assert.deepEqual(scene([20, 60, 100, 100, TABLE]), ['table'])
+})
+test('A score split between seat classes still beats a rival', () => {
+  const n = 128 * 128,
+    v = new Float32Array(n * 150)
+  v.fill(8, 0, n)
+  for (let y = 50; y < 85; y++)
+    for (let x = 31; x < 70; x++)
+      for (const [k, score] of [[SOFA, 12.2], [19, 12], [30, 12], [31, 12]]) v[k * n + y * 128 + x] = score
+  assert.deepEqual(analyze(v, 1280, 960).objects.map((o) => o.kind), ['chair'])
+})
 test('Manual tags near borders stay inside their image', () => {
   const item = manualPiece({ x: 0.99, y: 0.001 }, 'chair', { width: 1920, height: 700 })
   assert.ok(item.shape.box.every((n) => n >= 0 && n <= 1))
