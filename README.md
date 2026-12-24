@@ -8,7 +8,7 @@
 
 ## Mobile scanner
 
-The mobile web app opens directly to **Live camera** and **Choose a photo**. It skips the tour, sample rooms and budget controls. Tap an estimate to see similar pieces from stores in a bottom sheet. Use **Add tag** for missing pieces, **Edit tag** for corrections or **New scan** to clear the room.
+The mobile web app opens directly to **Live camera** and **Choose a photo**. It skips the tour, sample rooms and budget controls. Tap an estimate to see similar pieces from stores in a bottom sheet. Use **Add tag** for missing pieces, **Edit tag** for corrections or **New scan** to clear the room. **List** turns the scan into a shopping list you can share.
 
 Open the site over HTTPS on a phone. The scanner asks for permission when you choose the camera. Adding the scanner to your home screen gives it an Inlay icon. Use the `?scan=1` link to open the same experience on a larger screen. Rotating your phone keeps the current scan and selections.
 
@@ -32,6 +32,7 @@ Open [the room viewer](http://127.0.0.1:8000) on desktop or [the scanner](http:/
 - **Use a photo.** Choose **Scan → Choose a photo**, drag in an image or paste a screenshot. Use **＋ Tag** to add missed pieces or **Edit tag** to correct a category. **Scan → Remove my scan** clears the photo or frozen frame.
 - **Try it without a camera.** Choose **Scan → Try a sample scan**. Switch rooms with **Next sample**. The live view loads about 20 MB of models and runtime. The first photo or frozen frame loads another 38 MB. The sample uses the same recognition pipeline as the camera.
 - **Compare a piece.** In **Prices**, tap the furniture itself or its tag. Sort by appearance or price. Open a merchant listing to verify size, availability and final cost. The budget excludes tax and shipping.
+- **Share a shopping list.** Choose **List** to see the chosen store products with quantities, links, price dates and availability. **Copy link** (**Share list** on phones) makes a link that opens the same list on another device and checks the stores again.
 - **Use the keyboard.** Left and right switch rooms, **P** toggles prices, **B** opens Budget, and **Escape** cancels a preview or closes the current panel.
 
 ## How it works
@@ -42,7 +43,7 @@ Open [the room viewer](http://127.0.0.1:8000) on desktop or [the scanner](http:/
 4. **Check availability.** Camera tags show estimates from the local index of 229 variants from 12 stores. After a freeze or photo scan, Inlay checks public product IDs through [Shopify Storefront](https://shopify.dev/docs/api/storefront), excludes confirmed unavailable results and identifies dated prices when a store cannot be reached. Matches are suggestions and may differ in style, materials or dimensions.
 5. **Optimize the room.** The [solver](dist/optimizer.mjs) treats the task as a multiple-choice knapsack. It chooses one product per included object to maximize summed visual similarity under an integer-cent limit. After processing each object, it removes any partial plan that costs more without improving similarity. A locked piece enters the solver as a single option at its latest known price. A binary search over the remaining plans handles slider changes. When even the cheapest complete room exceeds the limit, the editor shows the shortfall and disables Apply.
 
-Inlay requests video only when you choose **Live camera**. It never records video or requests audio. Freezing, closing or leaving the tab stops the camera. Photos, camera frames and visual signatures stay in the browser tab. A local sheet of small catalog thumbnails lets the budget preview update without fetching every image. Price checks send public variant IDs to retailers. External searches pass the product category and a color hint to the selected marketplace.
+Inlay requests video only when you choose **Live camera**. It never records video or requests audio. Freezing, closing or leaving the tab stops the camera. Photos, camera frames and visual signatures stay in the browser tab. A local sheet of small catalog thumbnails lets the budget preview update without fetching every image. Price checks send public variant IDs to retailers. A shared list link holds product choices, quantities and dated prices after the `#`, which browsers do not send to the server. It never includes the photo. External searches pass the product category and a color hint to the selected marketplace.
 
 ## Validation
 

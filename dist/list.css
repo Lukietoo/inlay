@@ -1,0 +1,224 @@
+#list {
+  margin: auto;
+  width: min(520px, calc(100vw - 24px));
+  padding: 24px 24px 0;
+}
+#list .x {
+  width: 44px;
+  height: 44px;
+}
+#list-title,
+#list-state {
+  padding-right: 52px;
+}
+#list-state {
+  color: #68645b;
+  font-size: 14px;
+  line-height: 1.4;
+  min-height: 1.4em;
+  margin: 4px 0 14px;
+}
+#list-empty {
+  line-height: 1.5;
+  padding: 0 0 28px;
+}
+#list-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid #dedbd2;
+  padding: 12px 0;
+}
+.list-row a {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+}
+.list-row a:hover strong {
+  text-decoration: underline;
+}
+.list-row canvas {
+  flex: 0 0 60px;
+  width: 60px;
+  height: 60px;
+  border-radius: 7px;
+  background: white;
+}
+.list-row .copy {
+  min-width: 0;
+}
+.list-row .copy span,
+.list-row .copy strong {
+  display: block;
+  font: 13px/1.35 InlaySans;
+  color: #68635b;
+  overflow-wrap: anywhere;
+}
+.list-row .copy strong {
+  font: 15px/1.25 InlayBold;
+  color: inherit;
+}
+.list-row .copy .was {
+  color: #8f4125;
+}
+.list-row.gone canvas,
+.list-row.gone .list-side strong {
+  opacity: 0.5;
+}
+.list-row.gone .list-side strong {
+  text-decoration: line-through;
+}
+.list-row.gone .checked {
+  color: #8f4125;
+}
+.list-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.list-side strong {
+  font: 16px InlayBold;
+}
+.stepper {
+  display: flex;
+  align-items: center;
+  border: 1px solid #cfcac0;
+  border-radius: 30px;
+}
+.stepper button {
+  width: 40px;
+  height: 40px;
+  font: 20px/1 InlaySans;
+  border-radius: 50%;
+}
+.stepper button:hover:enabled {
+  background: #eeeae2;
+}
+.stepper button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.stepper output {
+  min-width: 20px;
+  text-align: center;
+  font: 15px InlayBold;
+}
+#list-footer {
+  position: sticky;
+  bottom: 0;
+  background: #faf9f5;
+  border-top: 1px solid #c8c4ba;
+  padding: 14px 0 max(18px, env(safe-area-inset-bottom));
+}
+#list-footer .dark {
+  flex: 0 0 auto;
+  min-width: 118px;
+}
+#list-footer .dark:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#list-total {
+  display: block;
+  font: 24px/1.2 InlayBold;
+  letter-spacing: -0.6px;
+}
+#list-count,
+#list-note {
+  color: #68645b;
+  font-size: 13px;
+  line-height: 1.4;
+}
+#list-note:not(:empty) {
+  margin-top: 8px;
+}
+#list-link {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid #c7c2b7;
+  border-radius: 10px;
+  background: #fffef9;
+  color: inherit;
+  font: 16px InlaySans;
+}
+#shopping {
+  visibility: hidden;
+}
+main.ready #shopping {
+  visibility: visible;
+}
+main:has(#planner[open]) #shopping {
+  visibility: hidden;
+}
+.scan-actions {
+  display: flex;
+  gap: 8px;
+}
+#scan-list {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 100px;
+  background: #fcfaf5;
+  color: #211e1a;
+  font: 0.95rem InlayBold, sans-serif;
+}
+.scan-only #retake {
+  color: #fffaf3;
+  background: #faf7f00a;
+  border-color: #fff5;
+}
+@media (max-width: 479px) {
+  .scan-only #retake {
+    width: 48px;
+    padding: 0;
+  }
+  #retake span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+@media (max-width: 360px) {
+  .list-row canvas {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  #list {
+    padding: 20px 16px 0;
+  }
+}
+@media (max-width: 767px) and (orientation: portrait) {
+  .scan-only #list {
+    margin: auto auto 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 88dvh;
+    border-radius: 27px 27px 0 0;
+  }
+}
+@media (orientation: landscape) and (max-height: 580px) {
+  #scan-list {
+    min-height: 44px;
+  }
+  #list {
+    max-height: 94dvh;
+  }
+  #list-footer {
+    padding-block: 8px;
+  }
+}

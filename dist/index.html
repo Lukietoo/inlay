@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="main.css" />
     <link rel="stylesheet" href="scanner.css" />
     <link rel="stylesheet" href="mobile.css" />
+    <link rel="stylesheet" href="list.css" />
   </head>
   <body>
     <main id="studio" aria-label="Inlay interior viewer" aria-describedby="instructions">
@@ -23,8 +24,9 @@
       <span id="instructions" class="a11y"
         >Use the Room and Prices controls to compare views. The left and right arrow keys change rooms. Select
         a price to view details or change which items count toward the estimate. Studio prices are
-        illustrative. Select furniture to see similar products. Use Budget to set a limit. Use Scan to open
-        the camera or choose a photo. Drop or paste a room photo to scan it on your device.</span
+        illustrative. Select furniture to see similar products. Use Budget to set a limit. Use List to review
+        and share the products you chose. Use Scan to open the camera or choose a photo. Drop or paste a room
+        photo to scan it on your device.</span
       >
       <h1 class="a11y" id="heading">Inlay</h1>
       <div id="buttons"></div>
@@ -89,23 +91,40 @@
             <span id="total-label">Estimated total</span>
             <strong id="scan-total"></strong>
           </div>
-          <button type="button" id="retake">
-            <svg
-              width="21"
-              height="21"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linejoin="round"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
-              <path
-                d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3m-8 0H5a2 2 0 0 1-2-2v-3M8 12h8M12 8v8"
-              /></svg
-            >New scan
-          </button>
+          <div class="scan-actions">
+            <button type="button" id="retake" aria-label="New scan">
+              <svg
+                width="21"
+                height="21"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3m-8 0H5a2 2 0 0 1-2-2v-3M8 12h8M12 8v8"
+                /></svg
+              ><span>New scan</span>
+            </button>
+            <button type="button" id="scan-list" aria-haspopup="dialog" aria-label="Shopping list">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M9 6h12M9 12h12M9 18h12M3.5 6h1M3.5 12h1M3.5 18h1" /></svg
+              >List
+            </button>
+          </div>
         </div>
       </section>
       <button id="budget" class="glass" aria-haspopup="dialog">
@@ -123,6 +142,21 @@
           <circle cx="9.5" cy="7" r="2.5" />
           <circle cx="14.5" cy="17" r="2.5" /></svg
         >Budget
+      </button>
+      <button type="button" id="shopping" class="glass" aria-haspopup="dialog" aria-label="Shopping list">
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M9 6h12M9 12h12M9 18h12M3.5 6h1M3.5 12h1M3.5 18h1" /></svg
+        >List
       </button>
       <button type="button" id="imports" class="glass" aria-haspopup="dialog" aria-label="Scan a room">
         <svg
@@ -216,6 +250,24 @@
           <p class="fine">
             Similar items in USD. Shipping and tax are extra. Verify dimensions and final prices at the store.
           </p>
+        </div>
+      </dialog>
+      <dialog id="list" class="paper" aria-labelledby="list-title">
+        <button class="x" autofocus aria-label="Close shopping list">×</button>
+        <h2 id="list-title"></h2>
+        <p id="list-state" role="status"></p>
+        <p id="list-empty" hidden></p>
+        <ul id="list-items"></ul>
+        <div id="list-footer">
+          <div class="pair">
+            <div>
+              <strong id="list-total"></strong>
+              <span id="list-count"></span>
+            </div>
+            <button type="button" class="dark" id="share-list"></button>
+          </div>
+          <p id="list-note"></p>
+          <input id="list-link" readonly hidden aria-label="Link to this list" />
         </div>
       </dialog>
       <dialog id="scanner" aria-labelledby="scan-mode" aria-describedby="scan-hint">
