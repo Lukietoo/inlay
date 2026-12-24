@@ -1,5 +1,6 @@
 import { names, sceneTypes, createCatalog, marketURL } from './market.mjs'
 import { tone } from './features.mjs'
+import { maxTags } from './limits.mjs'
 import { personalRoom, manualPiece, rebuild } from './photo.mjs'
 import { studyFeature } from './optimizer.mjs'
 import { createPlanner } from './planner.mjs'
@@ -480,7 +481,7 @@ function act(id) {
 }
 function syncTools() {
   if (scanOnly) {
-    pin.hidden = rooms[3].items.length >= 8
+    pin.hidden = rooms[3].items.length >= maxTags
     pin.textContent = placing ? 'Cancel' : '＋ Add tag'
     pin.setAttribute('aria-label', placing ? 'Cancel tag placement' : 'Add a tag')
     return
@@ -495,7 +496,7 @@ function syncTools() {
   budget.style.top = btn.style.top
   budget.style.height = btn.style.height
   budget.style.right = parseFloat(btn.style.right) + btn.offsetWidth + 8 + 'px'
-  pin.hidden = state.room !== 3 || !state.priceMode || rooms[3].items.length >= 8
+  pin.hidden = state.room !== 3 || !state.priceMode || rooms[3].items.length >= maxTags
   pin.style.bottom = H - F.bottom + (F.phone ? 7 : F.mini ? 1 : 7) + 'px'
   pin.style.right = 'auto'
   pin.style.left = W / 2 + (F.mini ? 103 : F.phone ? 117 : 129) + 'px'
@@ -1008,7 +1009,7 @@ el('saveKind').onclick = async () => {
       state.room !== 3 ||
       !item ||
       (pos >= 0 && r.items[pos] !== item) ||
-      (r.items.length >= 8 && pos < 0)
+      (r.items.length >= maxTags && pos < 0)
     ) {
       notify('')
       return

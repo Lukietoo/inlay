@@ -1,3 +1,4 @@
+import { autoTags } from './limits.mjs'
 // ADE20K -> the product groups represented in our catalog.
 const categories = {
   7: 'bed',
@@ -265,7 +266,7 @@ export function analyze(values, w, h) {
       if (obj.kind === 'pillow' && objects.length >= 3) continue
       obj.path = outline(obj.mask, w, h)
       objects.push(obj)
-      if (objects.length === 6) break
+      if (objects.length === autoTags) break
     }
   }
   // Estimate the floor junction from visible floor pixels in each column.
