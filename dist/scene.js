@@ -465,7 +465,47 @@ function getTags(c, F, room, G, s) {
       }),
     )
   }
+  // Pushing neighbors apart settles a few tags. A full room can still leave some
+  // stacked, so give each one the closest free position instead.
+  const overlaps = labels.some((b, i) => labels.slice(0, i).some((a) => tagsTouch(a, b, 0)))
+  if (overlaps && !placeNearest(labels, W, upper, lower)) fillSlots(labels, W, 10, upper, lower)
   return labels
+}
+function tagsTouch(a, b, gap) {
+  return (
+    Math.abs(a.tx - b.tx) < (a.w + b.w) / 2 + gap - 0.01 && Math.abs(a.ty - b.ty) < (a.h + b.h) / 2 + gap - 0.01
+  )
+}
+// The closest free spot is level with the preferred position or against the edge
+// of a tag that is already placed, so only those coordinates need checking.
+function placeNearest(labels, W, upper, lower) {
+  const gap = 7,
+    placed = []
+  for (const l of [...labels].sort((a, b) => a.ty - b.ty || a.tx - b.tx)) {
+    const xs = [l.tx],
+      ys = [l.ty]
+    for (const p of placed) {
+      const dx = (p.w + l.w) / 2 + gap,
+        dy = (p.h + l.h) / 2 + gap
+      xs.push(p.tx - dx, p.tx + dx)
+      ys.push(p.ty - dy, p.ty + dy)
+    }
+    let best = null
+    for (const x of xs) {
+      if (x < l.w / 2 + 10 || x > W - l.w / 2 - 10) continue
+      for (const y of ys) {
+        if (y < upper || y > lower) continue
+        const cost = Math.hypot(x - l.tx, y - l.ty)
+        if (best && cost >= best.cost) continue
+        if (placed.some((p) => tagsTouch(p, { ...l, tx: x, ty: y }, gap))) continue
+        best = { x, y, cost }
+      }
+    }
+    if (!best) return false
+    placed.push({ ...l, tx: best.x, ty: best.y, label: l })
+  }
+  for (const { label, tx, ty } of placed) Object.assign(label, { tx, ty })
+  return true
 }
 // A camera frame can contain several pieces in the same corner. Allocate
 // distinct touch targets and keep the original anchor on each object.
@@ -477,7 +517,6 @@ function scanTagPositions(labels, F, upper, lower) {
     height = labels[0].h
   const width = Math.max(...labels.map((l) => l.w))
   const maxColumns = Math.max(1, Math.floor((W - 2 * side + gap) / (width + gap)))
-  const maxRows = Math.max(1, Math.floor((lower - upper) / (height + gap)) + 1)
   // For landscape photos on a tall phone, place the chips above and below
   // the actual image. Preserve left-to-right order to avoid crossing lines.
   const middle = Math.ceil(labels.length / 2)
@@ -499,6 +538,15 @@ function scanTagPositions(labels, F, upper, lower) {
     }
     return labels
   }
+  return fillSlots(labels, W, side, upper, lower)
+}
+// Share an even grid of equal touch targets, each going to a nearby object.
+function fillSlots(labels, W, side, upper, lower) {
+  const gap = 6,
+    height = labels[0].h
+  const width = Math.max(...labels.map((l) => l.w))
+  const maxColumns = Math.max(1, Math.floor((W - 2 * side + gap) / (width + gap)))
+  const maxRows = Math.max(1, Math.floor((lower - upper) / (height + gap)) + 1)
   const cols = Math.min(9, maxColumns)
   const rows = Math.max(Math.ceil(labels.length / cols), Math.min(9, maxRows))
   const slots = []

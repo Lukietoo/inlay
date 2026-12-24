@@ -56,7 +56,7 @@ function renderTags(layer, frame, objects, book, select) {
     ctx.fillStyle = 'white'
     ctx.fill()
     const button = document.createElement('button')
-    button.className = 'live-tag'
+    button.className = p.compact ? 'live-tag compact' : 'live-tag'
     button.style.cssText =
       'left:' + p.left + 'px;top:' + p.top + 'px;width:' + p.w + 'px;height:' + p.h + 'px'
     button.textContent = name

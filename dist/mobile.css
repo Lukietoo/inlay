@@ -211,7 +211,7 @@
 .scan-only #scanner header {
   top: var(--t);
 }
-.scan-only .live-tag {
+.scan-only .live-tag:not(.compact) {
   font-size: 14px;
 }
 .scan-only #kinds {

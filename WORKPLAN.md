@@ -36,7 +36,7 @@ Done when the matching score improves, every type has 25 products and `catalog.j
 
 ### C. App
 
-1. Done: the existing layout fits 12 tags at the phone sizes in `tests/mobile.test.mjs` and on desktop.
+1. Done: 12 tags fit without overlap in scans and the live camera, on phones and desktop, with the budget open or closed.
 2. Build the shopping list from `TODO.md`: quantities, store links, price dates and availability, with a link to share.
 
 Done when a shared list opens correctly on another device.
