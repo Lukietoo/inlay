@@ -1,5 +1,7 @@
 // npm install --no-save @napi-rs/canvas@0.1.100
 // python3 tools/eval-rooms.py /tmp/rooms
+// MATCH_ROOMS=/tmp/rooms MATCH_SPLIT=dev node --test tests/products.test.mjs
+// After freezing the ranking, run the held-out split:
 // MATCH_ROOMS=/tmp/rooms node --test tests/products.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -7,9 +9,43 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { createCatalog, names } from '../dist/market.mjs'
-import { cutout, describe, tensorBytes } from '../dist/features.mjs'
+import { cutout, describe, hasShape, similarity, tensorBytes } from '../dist/features.mjs'
 import { instanceInput, instanceSize, readInstances } from '../dist/instances.mjs'
 import { analyze } from '../dist/segments.mjs'
+
+test('Ranking prefers a similar silhouette with a slight color difference', () => {
+  const logits = Float32Array.from({ length: 1000 }, (_, i) => i % 7)
+  function rectangle(width, height, gray) {
+    const rgba = new Uint8ClampedArray(224 * 224 * 4).fill(255)
+    for (let y = 112 - height / 2; y < 112 + height / 2; y++) {
+      for (let x = 112 - width / 2; x < 112 + width / 2; x++) {
+        const i = 4 * (y * 224 + x)
+        rgba.fill(gray, i, i + 3)
+      }
+    }
+    return describe(logits, rgba)
+  }
+  const wide = rectangle(200, 60, 90)
+  const close = rectangle(200, 60, 110)
+  const tall = rectangle(60, 200, 90)
+  assert.ok(similarity(wide, close) > similarity(wide, tall))
+  assert.ok(Math.abs(similarity(wide, wide) - 1) < 1e-6)
+  assert.equal(similarity(wide, tall), similarity(tall, wide))
+  assert.equal(similarity({ tone: wide.tone }, tall), 1)
+  const blank = rectangle(200, 60, 255)
+  assert.ok(Number.isFinite(similarity(blank, wide)))
+  const legacy = { vector: new Int8Array(1000).fill(1), tone: wide.tone }
+  assert.equal(similarity(legacy, wide), similarity(legacy, tall))
+})
+
+test('Catalog and study vectors use the same shape encoding as the scanner', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL('../dist/' + name, import.meta.url)))
+  const products = read('catalog.json').items
+  const studies = read('studies.json').flat()
+  for (const { vector } of [...products, ...studies]) {
+    assert.ok(hasShape(new Int8Array(Buffer.from(vector, 'base64'))))
+  }
+})
 
 // Measure visible foreground independently of the ranking weights and embeddings.
 // Both crops and preview tiles are centered on white at the same resolution.
@@ -55,7 +91,9 @@ test('Matching measures type, silhouette overlap and color independently', () =>
 })
 
 const folder = process.env.MATCH_ROOMS
-test('Compare the top three listings for held-out room detections', { skip: !folder }, async (t) => {
+const split = process.env.MATCH_SPLIT ?? 'test'
+test(`Compare the top three listings for ${split} room detections`, { skip: !folder }, async (t) => {
+  assert.ok(split === 'dev' || split === 'test', 'MATCH_SPLIT must be dev or test')
   const { createCanvas, loadImage, ImageData } = createRequire(import.meta.url)('@napi-rs/canvas')
   const { default: ort } = await import('../dist/models/ort.wasm.min.mjs')
   const asset = (path) => new URL('../dist/' + path, import.meta.url)
@@ -82,7 +120,7 @@ test('Compare the top three listings for held-out room detections', { skip: !fol
   }
   // Sample by the annotated object, before looking at predictions or products.
   // Take the largest object per kind per room, up to six rooms per kind.
-  const rooms = JSON.parse(readFileSync(join(folder, 'rooms.json'))).filter((r) => r.split === 'test')
+  const rooms = JSON.parse(readFileSync(join(folder, 'rooms.json'))).filter((r) => r.split === split)
   const targets = new Map()
   for (const kind of Object.keys(names)) {
     const largest = rooms
@@ -171,7 +209,7 @@ test('Compare the top three listings for held-out room detections', { skip: !fol
   }
   const means = ['type', 'shape', 'color'].map((k) => rows.reduce((sum, r) => sum + r[k], 0) / rows.length)
   const score = means.reduce((a, b) => a + b) / 3
-  const out = join(folder, 'matches')
+  const out = join(folder, split === 'dev' ? 'matches-dev' : 'matches')
   writeFileSync(out + '.png', sheet.toBuffer('image/png'))
   writeFileSync(
     out + '.json',
