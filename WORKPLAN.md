@@ -10,7 +10,7 @@ A scan should outline the right shapes, name them correctly, suggest products th
 
 | Track | Owner | Result | Owns |
 | --- | --- | --- | --- |
-| A. Recognition | Claude | Better outlines and labels, more pieces per scan | `dist/segments.mjs`, `dist/instances.mjs`, `dist/vision-worker.mjs`, `dist/limits.mjs`, `dist/photo.mjs`, `dist/models/seg.onnx`, `dist/models/pieces.onnx`, `tools/eval-*`, `tools/check-vision.mjs` |
+| A. Recognition | Claude | Better outlines and labels, more pieces per scan | `dist/segments.mjs`, `dist/instances.mjs`, `dist/detections.mjs`, `dist/vision-worker.mjs`, `dist/limits.mjs`, `dist/photo.mjs`, `dist/models/seg.onnx`, `dist/models/pieces.onnx`, `dist/models/names.onnx`, `tools/eval-*`, `tools/check-vision.mjs` |
 | B. Products | Astra | Closer matches from a larger catalog | `dist/catalog.json`, `dist/previews.webp`, `dist/market.mjs`, `dist/features.mjs`, `dist/studies.json`, `dist/models/mobile.onnx`, `tools/index-catalog.mjs`, `tools/download-photos.mjs`, `tools/previews.cjs` |
 | C. App | Another Claude thread, or Astra after B | Shareable shopping list, room for more tags | `dist/main.js`, `dist/scene.js`, `dist/planner.mjs`, `dist/optimizer.mjs`, `dist/mobile.mjs`, `dist/scanner.mjs`, `dist/scan-model.mjs`, `dist/shopping.mjs`, `dist/list.mjs`, `dist/index.html`, `dist/*.css` |
 

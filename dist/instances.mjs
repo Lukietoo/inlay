@@ -6,10 +6,10 @@ const N = 128,
   slots = 100
 export const instanceSize = 312
 
-// The page sends one 512 x 512 image for every model. Shrink it for this one.
-export function instanceInput(rgba, from = 512) {
-  const size = instanceSize,
-    out = new Uint8ClampedArray(size * size * 4),
+// The page sends one 512 x 512 image for every model. Resize it for this one.
+export const instanceInput = (rgba, from = 512) => resize(rgba, from, instanceSize)
+export function resize(rgba, from, size) {
+  const out = new Uint8ClampedArray(size * size * 4),
     step = from / size
   for (let y = 0; y < size; y++) {
     const v = (y + 0.5) * step - 0.5,

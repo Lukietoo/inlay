@@ -1,4 +1,5 @@
 import { autoTags } from './limits.mjs'
+import { overlap } from './detections.mjs'
 // ADE20K -> the product groups represented in our catalog.
 const categories = {
   7: 'bed',
@@ -193,9 +194,128 @@ function fuse(list, instances, labels) {
   })
   return [...extra, ...rest]
 }
+// The detector's own name for an object, and the kinds each name can stand for.
+const nameOf = (scores) => Object.keys(scores).reduce((a, b) => (scores[b] > scores[a] ? b : a))
+const meanings = {
+  desk: ['desk', 'table'],
+  dining: ['table'],
+  side: ['night', 'coffee'],
+  cabinet: ['cabinet', 'dresser', 'shelf'],
+  lamp: ['lamp', 'floor', 'pendant'],
+  chair: ['chair', 'office'],
+  stool: ['stool', 'ottoman'],
+  bench: ['bench', 'ottoman'],
+}
+// Adding an object nothing else found takes a confident score. Its scores for
+// "desk" and "side table" are too loose to add anything on their own.
+const needed = {
+  bench: 0.57,
+  stool: 0.57,
+  art: 0.57,
+  vase: 0.57,
+  mirror: 0.57,
+  coffee: 0.57,
+  dining: 0.57,
+  rug: 0.67,
+  cabinet: 0.67,
+  bed: 0.67,
+  sofa: 0.67,
+  chair: 0.67,
+  pillow: 0.7,
+  night: 0.77,
+  lamp: 0.82,
+}
+// Kinds the detector rarely misses. If it sees nothing, a weak guess is wrong.
+const wellKnown = new Set(['night', 'lamp', 'bed', 'chair', 'office', 'vase', 'rug'])
+// Settle which sort of table this is from the detector's scores.
+function tableName(scores, kind) {
+  const { desk, dining, night, coffee } = scores
+  const upright = Math.max(desk, dining)
+  if (kind === 'night' && upright > 0.55 && night < 0.68 * upright) return dining > 0.12 ? 'table' : 'desk'
+  if (kind === 'coffee' && coffee < 0.45 && (dining > 0.3 || (desk > 0.55 && coffee < 0.3 * desk))) return 'table'
+  return kind
+}
+// Cut an object out of its box. A pixel belongs to it when the segmentation
+// model rates one of the object's own classes close to the best class there.
+function carve(box, wanted, odds) {
+  const x0 = Math.max(0, Math.round(box[0] * N)),
+    y0 = Math.max(0, Math.round(box[1] * N)),
+    x1 = Math.min(N, Math.round(box[2] * N)),
+    y1 = Math.min(N, Math.round(box[3] * N))
+  const mask = new Uint8Array(A),
+    ids = []
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const i = y * N + x
+      if (odds(i, wanted) < -2) continue
+      mask[i] = 1
+      ids.push(i)
+    }
+  return { mask, ids, x0, y0, x1, y1 }
+}
+// Every table class, since the segmentation model mixes them up.
+const surfaces = [10, 15, 33, 44, 64, 99]
+// Attach detector scores to pieces already found, and add the ones they missed.
+function addDetections(list, detections, { labels, kindAt, odds }) {
+  for (const { box, scores } of detections) {
+    const name = nameOf(scores),
+      kinds = meanings[name] || [name]
+    let near = null,
+      match = 0.5
+    for (const o of list) {
+      const amount = overlap(o.box, box)
+      if (amount <= match) continue
+      near = o
+      match = amount
+    }
+    if (near) {
+      if (!near.seen || match > near.seen.match) near.seen = { box, scores, match }
+      continue
+    }
+    if (!needed[name] || scores[name] < needed[name]) continue
+    const wanted = new Set(
+      Object.keys(categories)
+        .map(Number)
+        .filter((j) => kinds.includes(categories[j])),
+    )
+    if (['dining', 'night', 'coffee'].includes(name)) for (const j of surfaces) wanted.add(j)
+    const { mask, ids, x0, y0, x1, y1 } = carve(box, wanted, odds)
+    if (ids.length < 25 || x1 - x0 < 3 || y1 - y0 < 3) continue
+    if (ids.length < 0.3 * (x1 - x0) * (y1 - y0)) continue
+    // Skip it when one of the pieces already covers most of it.
+    const taken = list.some((o) => {
+      let both = 0
+      for (const i of ids) both += o.mask[i]
+      return both > 0.5 * ids.length && (kinds.includes(o.kind) || both > 0.6 * o.count)
+    })
+    if (taken) continue
+    let kind = kinds[0]
+    if (name === 'lamp') kind = lampKind(labels, x0, y0, x1, y1)
+    if (name === 'cabinet') {
+      const votes = { cabinet: 0, dresser: 0, shelf: 0 }
+      for (const i of ids) if (kindAt[i] in votes) votes[kindAt[i]]++
+      kind = nameOf(votes)
+    }
+    const [ax, ay] = anchor(mask, ids, (x0 + x1) / 2, (y0 + y1) / 2)
+    list.push({
+      kind,
+      box: [x0 / N, y0 / N, x1 / N, y1 / N],
+      mask,
+      ax,
+      ay,
+      count: ids.length,
+      certainty: 1 + scores[name],
+      seen: { box, scores, match: 1, added: true },
+    })
+  }
+}
+// A floor lamp is much taller than it is wide.
+function isShort({ box: [x0, y0, x1, y1] }, w, h) {
+  return (y1 - y0) * h < 2.5 * (x1 - x0) * w
+}
 // Matching sets are common. Tag several, but leave space for other furniture.
 const repeats = { chair: 4, office: 2, night: 2, lamp: 2, floor: 2, pendant: 2, art: 2, sofa: 2, bed: 2, stool: 2 }
-export function analyze(values, w, h, instances = []) {
+export function analyze(values, w, h, instances = [], detections = []) {
   if (values.length !== 150 * A) throw Error('Invalid segmentation output')
   const labels = new Uint8Array(A),
     conf = new Float32Array(A),
@@ -296,6 +416,18 @@ export function analyze(values, w, h, instances = []) {
     })
   }
   const list = fuse(regions, instances, labels)
+  // How strongly a pixel resembles the wanted classes, against everything else.
+  const odds = (i, wanted) => {
+    let own = -Infinity,
+      other = -Infinity
+    for (let j = 0; j < 150; j++) {
+      const v = values[j * A + i]
+      if (wanted.has(j)) own = Math.max(own, v)
+      else other = Math.max(other, v)
+    }
+    return own - other
+  }
+  addDetections(list, detections, { labels, kindAt, odds })
   const hasDesk = list.some((o) => o.kind === 'desk'),
     hasBed = list.some((o) => o.kind === 'bed'),
     hasCoffee = list.some((o) => o.kind === 'coffee'),
@@ -305,6 +437,8 @@ export function analyze(values, w, h, instances = []) {
     if (o.kind === 'stool' && hasBed) o.kind = 'bench'
     if ((o.kind === 'bench' || o.kind === 'stool') && hasDesk) o.kind = 'office'
     if (o.kind === 'table') o.kind = tableKind(o, { hasDesk, hasSofa, bedArea, hasCoffee })
+    if (o.seen) o.kind = tableName(o.seen.scores, o.kind)
+    if (o.kind === 'floor' && o.seen && isShort(o.seen, w, h)) o.kind = 'lamp'
     if (o.kind === 'chair' && hasDesk && !hasSofa) o.kind = 'office'
     if (o.kind === 'bed' && hasSofa && o.count < 400) o.kind = 'sofa'
     o.score = Math.sqrt(o.count) * (priorities[o.kind] || 1) * clamp(o.certainty, 1, 3)
@@ -316,11 +450,14 @@ export function analyze(values, w, h, instances = []) {
     list.some((o) => ['sofa', 'desk', 'bed', 'table'].includes(o.kind) && o.count > 800)
   ) {
     for (const obj of list.sort((a, b) => b.score - a.score)) {
+      // Drop unsure finds of a kind the detector knows well but did not see.
+      if (detections.length && !obj.seen && obj.certainty < 1 && wellKnown.has(obj.kind)) continue
       const same = objects.filter((o) => o.kind === obj.kind)
       if (same.length >= (repeats[obj.kind] || 1) || same[0]?.count > 4 * obj.count) continue
       if (objects.some((o) => Math.hypot(o.ax - obj.ax, o.ay - obj.ay) < 0.085)) continue
-      if (obj.kind === 'pillow' && objects.length >= 3) continue
+      if (obj.kind === 'pillow' && objects.length >= 3 && !obj.seen?.added) continue
       obj.path = outline(obj.mask, w, h)
+      delete obj.seen
       objects.push(obj)
       if (objects.length === autoTags) break
     }
