@@ -126,6 +126,7 @@ function anchor(mask, ids, cx, cy) {
 function lampKind(labels, x0, y0, x1, y1) {
   if (y0 < 16 && y1 < 50) return 'pendant'
   const mid = Math.floor((x0 + x1) / 2)
+  if (y1 < N / 2 && labels[Math.max(0, y0 - 2) * N + mid] === 5) return 'pendant'
   for (let y = y1; y < N; y++) {
     const below = labels[y * N + mid]
     if (supports.has(below)) return 'lamp'

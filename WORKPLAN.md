@@ -4,7 +4,7 @@ Several agents work on Inlay at the same time. Each one takes a track, stays ins
 
 ## Goal
 
-A scan should outline the right shapes, name them correctly, suggest products that look like them and cover everything in the room. Today, on 180 labeled rooms, 80.4% of tags have the right label, 49.9% also have a close outline and 71.8% of visible furniture types are found. The catalog has 229 products, with only 4 dressers, 4 pillows and 5 cabinets, so many matches cannot be close.
+A scan should outline the right shapes, name them correctly, suggest products that look like them and cover everything in the room. Today, on 180 labeled rooms, 81.5% of tags have the right label, 49.9% also have a close outline and 74.3% of visible furniture types are found. The catalog has 229 products, with only 4 dressers, 4 pillows and 5 cabinets, so many matches cannot be close.
 
 ## Tracks
 
@@ -23,7 +23,7 @@ Astra gets products because that work needs to reach the store sites, and Claude
 3. Fix sofas tagged as chairs and missed floor lamps, the most visible mistakes.
 4. Done: several of the same type can be tagged, with 10 automatic and 12 total tags.
 
-Done when the held-out scores beat 80.4%, 49.9% and 71.8%.
+Done when the held-out scores beat 81.5%, 49.9% and 74.3%.
 
 ### B. Products
 

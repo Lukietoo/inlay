@@ -81,6 +81,7 @@ The recognition check scores the scanner on 348 labeled room photos from the ADE
 | Original rules | 71.3% (533 of 748) | not measured | 61.5% (483 of 786) |
 | Better rules | 77.6% (570 of 735) | 36.7% (270 of 735) | 65.6% (516 of 786) |
 | Second model, 10 tags | 80.4% (732 of 910) | 49.9% (454 of 910) | 71.8% (564 of 786) |
+| Third model | 81.5% (791 of 971) | 49.9% (485 of 971) | 74.3% (584 of 786) |
 
 A close outline shares at least 70% of its combined area with the labeled object. Small tables and floor lamps are still often mislabeled. These scores cover photos and frozen frames. The live view is less accurate. The first command needs Python with pyarrow, NumPy and Pillow, and downloads about 470 MB.
 

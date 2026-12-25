@@ -135,3 +135,9 @@ test('repeated boxes merge, and output keeps only the fields the page uses', () 
   const seen = analyze(scene, 1000, 1000, [], named([40, 60, 90, 100, { [DESK]: 0.8 }])).objects[0]
   assert.deepEqual(Object.keys(seen), Object.keys(plain))
 })
+
+test('a light with ceiling just above it hangs, even low in the photo', () => {
+  const room = (above) => labels([0, 0, 128, 40, above], [0, 100, 128, 128, FLOOR], [50, 40, 70, 56, 36])
+  assert.ok(kindsOf(room(5), 1000, 1000).includes('pendant'))
+  assert.ok(!kindsOf(room(0), 1000, 1000).includes('pendant'))
+})
