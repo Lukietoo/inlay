@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { analyze } from '../dist/segments.mjs'
 import { tensorBytes } from '../dist/features.mjs'
 import { instanceInput, instanceSize, readInstances } from '../dist/instances.mjs'
+import { detectionInput, detectionSize, readDetections } from '../dist/detections.mjs'
 import ort from '../dist/models/ort.wasm.min.mjs'
 const { loadImage, createCanvas } = createRequire(import.meta.url)('@napi-rs/canvas')
 const folder = process.argv[2] || 'rooms',
@@ -20,7 +21,8 @@ const load = (name) =>
     executionProviders: ['wasm'],
   })
 const model = await load('seg'),
-  pieces = await load('pieces')
+  pieces = await load('pieces'),
+  names = await load('names')
 const cells = 128 * 128
 // Smallest share of the photo a piece must cover before missing it counts.
 const smallest = { lamp: 0.004, vase: 0.004, floor: 0.006, pendant: 0.006, art: 0.01, pillow: 0.01, mirror: 0.01 }
@@ -47,7 +49,12 @@ for (const room of rooms) {
   const instances = readInstances(outlines.logits.data, outlines.pred_masks.data)
   small.dispose()
   for (const value of Object.values(outlines)) value.dispose()
-  const { objects } = analyze(logits.data, image.width, image.height, instances)
+  const wide = new ort.Tensor('float32', detectionInput(pixels), [1, 3, detectionSize, detectionSize])
+  const named = await names.run({ pixel_values: wide })
+  const detections = readDetections(named.logits.data, named.pred_boxes.data)
+  wide.dispose()
+  for (const value of Object.values(named)) value.dispose()
+  const { objects } = analyze(logits.data, image.width, image.height, instances, detections)
   input.dispose()
   logits.dispose()
   const owner = readFileSync(folder + '/' + room.name + '.gt')
@@ -99,3 +106,4 @@ console.log('Visible furniture types found:', percent(found, wanted))
 for (const [name, n] of [...mistakes].sort((a, b) => b[1] - a[1]).slice(0, 12)) console.log(n, name)
 await model.release()
 await pieces.release()
+await names.release()

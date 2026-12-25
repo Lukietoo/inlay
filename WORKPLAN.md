@@ -4,13 +4,13 @@ Several agents work on Inlay at the same time. Each one takes a track, stays ins
 
 ## Goal
 
-A scan should outline the right shapes, name them correctly, suggest products that look like them and cover everything in the room. Today, on 180 labeled rooms, 80.4% of tags have the right label, 49.9% also have a close outline and 71.8% of visible furniture types are found. The catalog has 229 products, with only 4 dressers, 4 pillows and 5 cabinets, so many matches cannot be close.
+A scan should outline the right shapes, name them correctly, suggest products that look like them and cover everything in the room. Today, on 180 labeled rooms, 81.5% of tags have the right label, 49.9% also have a close outline and 74.3% of visible furniture types are found. The catalog has 229 products, with only 4 dressers, 4 pillows and 5 cabinets, so many matches cannot be close.
 
 ## Tracks
 
 | Track | Owner | Result | Owns |
 | --- | --- | --- | --- |
-| A. Recognition | Claude | Better outlines and labels, more pieces per scan | `dist/segments.mjs`, `dist/instances.mjs`, `dist/vision-worker.mjs`, `dist/limits.mjs`, `dist/photo.mjs`, `dist/models/seg.onnx`, `dist/models/pieces.onnx`, `tools/eval-*`, `tools/check-vision.mjs` |
+| A. Recognition | Claude | Better outlines and labels, more pieces per scan | `dist/segments.mjs`, `dist/instances.mjs`, `dist/detections.mjs`, `dist/vision-worker.mjs`, `dist/limits.mjs`, `dist/photo.mjs`, `dist/models/seg.onnx`, `dist/models/pieces.onnx`, `dist/models/names.onnx`, `tools/eval-*`, `tools/check-vision.mjs` |
 | B. Products | Astra | Closer matches from a larger catalog | `dist/catalog.json`, `dist/previews.webp`, `dist/market.mjs`, `dist/features.mjs`, `dist/studies.json`, `dist/models/mobile.onnx`, `tools/index-catalog.mjs`, `tools/download-photos.mjs`, `tools/previews.cjs` |
 | C. App | Another Claude thread, or Astra after B | Shareable shopping list, room for more tags | `dist/main.js`, `dist/scene.js`, `dist/planner.mjs`, `dist/optimizer.mjs`, `dist/mobile.mjs`, `dist/scanner.mjs`, `dist/scan-model.mjs`, `dist/shopping.mjs`, `dist/list.mjs`, `dist/index.html`, `dist/*.css` |
 
@@ -23,7 +23,7 @@ Astra gets products because that work needs to reach the store sites, and Claude
 3. Fix sofas tagged as chairs and missed floor lamps, the most visible mistakes.
 4. Done: several of the same type can be tagged, with 10 automatic and 12 total tags.
 
-Done when the held-out scores beat 80.4%, 49.9% and 71.8%.
+Done when the held-out scores beat 81.5%, 49.9% and 74.3%.
 
 ### B. Products
 

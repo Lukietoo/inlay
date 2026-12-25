@@ -1,6 +1,7 @@
 import ort from './models/ort.wasm.min.mjs'
 import { analyze } from './segments.mjs'
 import { instanceInput, instanceSize, readInstances } from './instances.mjs'
+import { detectionInput, detectionSize, readDetections } from './detections.mjs'
 import { tensorBytes, cutout, describe, tone } from './features.mjs'
 ort.env.wasm.wasmPaths = new URL('./models/', import.meta.url).href
 ort.env.wasm.numThreads = 1
@@ -33,29 +34,44 @@ async function infer(model, rgba, size) {
   out.logits.dispose()
   return data
 }
-// Outline each seat, bed and table on its own. This model is a larger download,
-// so a slow connection gets the simpler outlines instead of a stalled scan.
-async function findInstances(pixels) {
+// The photo-only models are larger downloads. A slow connection gets a simpler
+// result instead of a stalled scan, and so does a model that fails to load.
+async function optional(name, read) {
   let timer
   try {
     const model = await Promise.race([
-      getModel('pieces'),
+      getModel(name),
       new Promise((resolve) => (timer = setTimeout(resolve, 30000))),
     ])
-    if (!model) return []
-    const size = instanceSize
-    const t = new ort.Tensor('float32', tensorBytes(instanceInput(pixels), size), [1, 3, size, size])
-    const out = await model.run({ pixel_values: t })
-    t.dispose()
-    const found = readInstances(out.logits.data, out.pred_masks.data)
-    for (const value of Object.values(out)) value.dispose()
-    return found
+    return model ? await read(model) : []
   } catch {
     return []
   } finally {
     clearTimeout(timer)
   }
 }
+async function run(model, data, size, read) {
+  const t = new ort.Tensor('float32', data, [1, 3, size, size])
+  const out = await model.run({ pixel_values: t })
+  t.dispose()
+  try {
+    return read(out)
+  } finally {
+    for (const value of Object.values(out)) value.dispose()
+  }
+}
+// Outline each seat, bed and table on its own.
+const findInstances = (pixels) =>
+  optional('pieces', (model) =>
+    run(model, tensorBytes(instanceInput(pixels), instanceSize), instanceSize, (out) =>
+      readInstances(out.logits.data, out.pred_masks.data),
+    ),
+  )
+// Name furniture by box, including small pieces the other models miss.
+const findNames = (pixels) =>
+  optional('names', (model) =>
+    run(model, detectionInput(pixels), detectionSize, (out) => readDetections(out.logits.data, out.pred_boxes.data)),
+  )
 async function embed(data, w, h, region) {
   const model = await getModel('mobile')
   const rgba = cutout(data, w, h, region?.box, region?.mask)
@@ -66,12 +82,13 @@ async function call({ id, task, pixels, w, h }) {
   const model = await getModel('seg')
   self.postMessage({ id, progress: 'Finding furniture…' })
   const labels = await infer(model, pixels, 512)
-  let instances = []
+  let instances = [],
+    detections = []
   if (task === 'scan') {
     self.postMessage({ id, progress: 'Outlining each piece…' })
-    instances = await findInstances(pixels)
+    ;[instances, detections] = await Promise.all([findInstances(pixels), findNames(pixels)])
   }
-  const { objects, plane } = analyze(labels, w, h, instances)
+  const { objects, plane } = analyze(labels, w, h, instances, detections)
   self.postMessage({ id, progress: 'Comparing shapes and colors…' })
   for (const o of objects) {
     try {
