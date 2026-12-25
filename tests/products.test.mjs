@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { createCatalog, names } from '../dist/market.mjs'
 import { cutout, describe, hasShape, similarity, tensorBytes } from '../dist/features.mjs'
 import { instanceInput, instanceSize, readInstances } from '../dist/instances.mjs'
+import { detectionInput, detectionSize, readDetections } from '../dist/detections.mjs'
 import { analyze } from '../dist/segments.mjs'
 
 test('Ranking prefers a similar silhouette with a slight color difference', () => {
@@ -107,16 +108,23 @@ test(`Compare the top three listings for ${split} room detections`, { skip: !fol
     })
   const seg = await load('seg'),
     pieces = await load('pieces'),
+    detector = await load('names'),
     mobile = await load('mobile')
-  t.after(() => Promise.all([seg.release(), pieces.release(), mobile.release()]))
+  t.after(() => Promise.all([seg, pieces, detector, mobile].map((model) => model.release())))
   async function infer(model, pixels, size) {
-    const input = new ort.Tensor('float32', tensorBytes(pixels, size), [1, 3, size, size])
-    const out = await model.run({ pixel_values: input })
-    const data =
-      model === pieces ? readInstances(out.logits.data, out.pred_masks.data) : out.logits.data.slice()
-    input.dispose()
-    for (const value of Object.values(out)) value.dispose()
-    return data
+    // D-FINE expects 0–1 RGB, unlike the other three models.
+    const data = model === detector ? detectionInput(pixels) : tensorBytes(pixels, size)
+    const input = new ort.Tensor('float32', data, [1, 3, size, size])
+    let out
+    try {
+      out = await model.run({ pixel_values: input })
+      if (model === pieces) return readInstances(out.logits.data, out.pred_masks.data)
+      if (model === detector) return readDetections(out.logits.data, out.pred_boxes.data)
+      return out.logits.data.slice()
+    } finally {
+      input.dispose()
+      for (const value of Object.values(out ?? {})) value.dispose()
+    }
   }
   // Sample by the annotated object, before looking at predictions or products.
   // Take the largest object per kind per room, up to six rooms per kind.
@@ -141,8 +149,10 @@ test(`Compare the top three listings for ${split} room detections`, { skip: !fol
     const image = await loadImage(join(folder, room.name + '.jpg'))
     ctx.drawImage(image, 0, 0, 512, 512)
     const pixels = ctx.getImageData(0, 0, 512, 512).data
+    const labels = await infer(seg, pixels, 512)
     const instances = await infer(pieces, instanceInput(pixels), instanceSize)
-    const tags = analyze(await infer(seg, pixels, 512), image.width, image.height, instances).objects
+    const detections = await infer(detector, pixels, detectionSize)
+    const tags = analyze(labels, image.width, image.height, instances, detections).objects
     const owner = readFileSync(join(folder, room.name + '.gt'))
     for (const obj of objects) {
       const id = room.objects.indexOf(obj)
