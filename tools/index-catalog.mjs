@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import ort from '../dist/models/ort.wasm.min.mjs'
-import { describe, cutout, tensorBytes } from '../dist/features.mjs'
+import { describe, cutout, hasShape, tensorBytes } from '../dist/features.mjs'
 const { createCanvas, loadImage } = createRequire(import.meta.url)('@napi-rs/canvas')
 const raw = JSON.parse(fs.readFileSync(process.argv[2]))
 const input = (raw.items || raw).map(({ tone, vector, ...row }) => row)
@@ -19,12 +19,12 @@ const canvas = createCanvas(512, 512),
   items = []
 for (const row of input) {
   const cached = cache.find((p) => p.id === row.id && p.photo === row.photo)
-  if (cached) {
+  if (cached && hasShape(new Int8Array(Buffer.from(cached.vector, 'base64')))) {
     items.push({ ...row, tone: cached.tone, vector: cached.vector })
     continue
   }
   const path = process.argv[3] + '/' + row.id + '.jpg'
-  if (!fs.existsSync(path)) continue
+  if (!fs.existsSync(path)) throw Error('Missing catalog photo: ' + path)
   try {
     const im = await loadImage(path)
     ctx.fillStyle = 'white'
@@ -37,7 +37,7 @@ for (const row of input) {
     const { tone, vector } = describe(out.logits.data, rgba)
     items.push({ ...row, tone, vector: Buffer.from(vector.buffer).toString('base64') })
   } catch (e) {
-    console.log('Skipped', row.id, e.message)
+    throw Error('Could not index ' + row.id, { cause: e })
   }
 }
 fs.writeFileSync(

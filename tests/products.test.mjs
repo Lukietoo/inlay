@@ -1,5 +1,7 @@
 // npm install --no-save @napi-rs/canvas@0.1.100
 // python3 tools/eval-rooms.py /tmp/rooms
+// MATCH_ROOMS=/tmp/rooms MATCH_SPLIT=dev node --test tests/products.test.mjs
+// After freezing the ranking, run the held-out split:
 // MATCH_ROOMS=/tmp/rooms node --test tests/products.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -7,9 +9,44 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { createCatalog, names } from '../dist/market.mjs'
-import { cutout, describe, tensorBytes } from '../dist/features.mjs'
+import { cutout, describe, hasShape, similarity, tensorBytes } from '../dist/features.mjs'
 import { instanceInput, instanceSize, readInstances } from '../dist/instances.mjs'
+import { detectionInput, detectionSize, readDetections } from '../dist/detections.mjs'
 import { analyze } from '../dist/segments.mjs'
+
+test('Ranking prefers a similar silhouette with a slight color difference', () => {
+  const logits = Float32Array.from({ length: 1000 }, (_, i) => i % 7)
+  function rectangle(width, height, gray) {
+    const rgba = new Uint8ClampedArray(224 * 224 * 4).fill(255)
+    for (let y = 112 - height / 2; y < 112 + height / 2; y++) {
+      for (let x = 112 - width / 2; x < 112 + width / 2; x++) {
+        const i = 4 * (y * 224 + x)
+        rgba.fill(gray, i, i + 3)
+      }
+    }
+    return describe(logits, rgba)
+  }
+  const wide = rectangle(200, 60, 90)
+  const close = rectangle(200, 60, 110)
+  const tall = rectangle(60, 200, 90)
+  assert.ok(similarity(wide, close) > similarity(wide, tall))
+  assert.ok(Math.abs(similarity(wide, wide) - 1) < 1e-6)
+  assert.equal(similarity(wide, tall), similarity(tall, wide))
+  assert.equal(similarity({ tone: wide.tone }, tall), 1)
+  const blank = rectangle(200, 60, 255)
+  assert.ok(Number.isFinite(similarity(blank, wide)))
+  const legacy = { vector: new Int8Array(1000).fill(1), tone: wide.tone }
+  assert.equal(similarity(legacy, wide), similarity(legacy, tall))
+})
+
+test('Catalog and study vectors use the same shape encoding as the scanner', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL('../dist/' + name, import.meta.url)))
+  const products = read('catalog.json').items
+  const studies = read('studies.json').flat()
+  for (const { vector } of [...products, ...studies]) {
+    assert.ok(hasShape(new Int8Array(Buffer.from(vector, 'base64'))))
+  }
+})
 
 // Measure visible foreground independently of the ranking weights and embeddings.
 // Both crops and preview tiles are centered on white at the same resolution.
@@ -55,7 +92,9 @@ test('Matching measures type, silhouette overlap and color independently', () =>
 })
 
 const folder = process.env.MATCH_ROOMS
-test('Compare the top three listings for held-out room detections', { skip: !folder }, async (t) => {
+const split = process.env.MATCH_SPLIT ?? 'test'
+test(`Compare the top three listings for ${split} room detections`, { skip: !folder }, async (t) => {
+  assert.ok(split === 'dev' || split === 'test', 'MATCH_SPLIT must be dev or test')
   const { createCanvas, loadImage, ImageData } = createRequire(import.meta.url)('@napi-rs/canvas')
   const { default: ort } = await import('../dist/models/ort.wasm.min.mjs')
   const asset = (path) => new URL('../dist/' + path, import.meta.url)
@@ -69,20 +108,27 @@ test('Compare the top three listings for held-out room detections', { skip: !fol
     })
   const seg = await load('seg'),
     pieces = await load('pieces'),
+    detector = await load('names'),
     mobile = await load('mobile')
-  t.after(() => Promise.all([seg.release(), pieces.release(), mobile.release()]))
+  t.after(() => Promise.all([seg, pieces, detector, mobile].map((model) => model.release())))
   async function infer(model, pixels, size) {
-    const input = new ort.Tensor('float32', tensorBytes(pixels, size), [1, 3, size, size])
-    const out = await model.run({ pixel_values: input })
-    const data =
-      model === pieces ? readInstances(out.logits.data, out.pred_masks.data) : out.logits.data.slice()
-    input.dispose()
-    for (const value of Object.values(out)) value.dispose()
-    return data
+    // D-FINE expects 0–1 RGB, unlike the other three models.
+    const data = model === detector ? detectionInput(pixels) : tensorBytes(pixels, size)
+    const input = new ort.Tensor('float32', data, [1, 3, size, size])
+    let out
+    try {
+      out = await model.run({ pixel_values: input })
+      if (model === pieces) return readInstances(out.logits.data, out.pred_masks.data)
+      if (model === detector) return readDetections(out.logits.data, out.pred_boxes.data)
+      return out.logits.data.slice()
+    } finally {
+      input.dispose()
+      for (const value of Object.values(out ?? {})) value.dispose()
+    }
   }
   // Sample by the annotated object, before looking at predictions or products.
   // Take the largest object per kind per room, up to six rooms per kind.
-  const rooms = JSON.parse(readFileSync(join(folder, 'rooms.json'))).filter((r) => r.split === 'test')
+  const rooms = JSON.parse(readFileSync(join(folder, 'rooms.json'))).filter((r) => r.split === split)
   const targets = new Map()
   for (const kind of Object.keys(names)) {
     const largest = rooms
@@ -103,8 +149,10 @@ test('Compare the top three listings for held-out room detections', { skip: !fol
     const image = await loadImage(join(folder, room.name + '.jpg'))
     ctx.drawImage(image, 0, 0, 512, 512)
     const pixels = ctx.getImageData(0, 0, 512, 512).data
+    const labels = await infer(seg, pixels, 512)
     const instances = await infer(pieces, instanceInput(pixels), instanceSize)
-    const tags = analyze(await infer(seg, pixels, 512), image.width, image.height, instances).objects
+    const detections = await infer(detector, pixels, detectionSize)
+    const tags = analyze(labels, image.width, image.height, instances, detections).objects
     const owner = readFileSync(join(folder, room.name + '.gt'))
     for (const obj of objects) {
       const id = room.objects.indexOf(obj)
@@ -171,7 +219,7 @@ test('Compare the top three listings for held-out room detections', { skip: !fol
   }
   const means = ['type', 'shape', 'color'].map((k) => rows.reduce((sum, r) => sum + r[k], 0) / rows.length)
   const score = means.reduce((a, b) => a + b) / 3
-  const out = join(folder, 'matches')
+  const out = join(folder, split === 'dev' ? 'matches-dev' : 'matches')
   writeFileSync(out + '.png', sheet.toBuffer('image/png'))
   writeFileSync(
     out + '.json',

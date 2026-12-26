@@ -43,6 +43,27 @@ export function tone(p) {
   cols.sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2])
   return cols[Math.floor(cols.length * 0.48)]
 }
+// Keep the 1,000-byte signature. Reserve the tail for a 14 × 14 silhouette
+// and a format marker outside the old classifier's [-127, 127] range.
+const grid = 14
+const shapeStart = 1000 - grid * grid - 1
+export function hasShape(vector) {
+  return vector?.length === 1000 && vector[999] === -128
+}
+
+function addShape(vector, rgba) {
+  // Each cell records how much of a 16 × 16 block is off the white matte.
+  const counts = new Uint16Array(grid * grid)
+  for (let y = 0; y < 224; y++) {
+    for (let x = 0; x < 224; x++) {
+      const i = (y * 224 + x) * 4
+      if (Math.min(rgba[i], rgba[i + 1], rgba[i + 2]) <= 240) counts[(y >> 4) * grid + (x >> 4)]++
+    }
+  }
+  for (let i = 0; i < counts.length; i++) vector[shapeStart + i] = Math.round((127 * counts[i]) / 256)
+  vector[999] = -128
+}
+
 export function describe(logits, rgba) {
   // The classifier response is a compact visual signature. Centering and L2
   // normalization let two items be compared with a dot product.
@@ -53,6 +74,7 @@ export function describe(logits, rgba) {
   const v = Int8Array.from(logits, (n) =>
     Math.max(-127, Math.min(127, Math.round(((n - mean) * 490) / (Math.sqrt(mag) || 1)))),
   )
+  if (v.length === 1000 && rgba.length === 224 * 224 * 4) addShape(v, rgba)
   return { vector: v, tone: tone(rgba) }
 }
 export function similarity(a, b) {
@@ -60,8 +82,12 @@ export function similarity(a, b) {
   let ab = 0,
     aa = 0,
     bb = 0
+  const shapeA = hasShape(a.vector),
+    shapeB = hasShape(b.vector)
   if (a.vector && b.vector) {
-    for (let i = 0; i < a.vector.length; i++) {
+    // During a cache transition compare only classifier bytes common to both.
+    const end = Math.min(a.vector.length, b.vector.length, shapeA || shapeB ? shapeStart : Infinity)
+    for (let i = 0; i < end; i++) {
       let x = a.vector[i],
         y = b.vector[i]
       ab += x * y
@@ -73,5 +99,22 @@ export function similarity(a, b) {
   const brightness = Math.abs(delta[0] + delta[1] + delta[2]) / 3
   const hue = Math.hypot(delta[0] - delta[1], delta[1] - delta[2])
   const color = Math.exp(-brightness / 120 - hue / 80)
-  return aa && bb ? (0.67 * ab) / Math.sqrt(aa * bb) + 0.33 * color : color
+  if (!aa || !bb) return color
+  const visual = ab / Math.sqrt(aa * bb)
+  if (shapeA && shapeB) {
+    // Soft intersection over union preserves partial coverage at the edges.
+    let shared = 0,
+      left = 0,
+      right = 0
+    for (let i = shapeStart; i < 999; i++) {
+      left += a.vector[i]
+      right += b.vector[i]
+      shared += Math.min(a.vector[i], b.vector[i])
+    }
+    if (left && right) {
+      const shape = shared / (left + right - shared)
+      return 0.4 * shape + 0.4 * color + 0.2 * visual
+    }
+  }
+  return 0.67 * visual + 0.33 * color
 }
