@@ -14,6 +14,63 @@ import { instanceInput, instanceSize, readInstances } from '../dist/instances.mj
 import { detectionInput, detectionSize, readDetections } from '../dist/detections.mjs'
 import { analyze } from '../dist/segments.mjs'
 
+test('Large stores refresh in independent batches without losing offer or tile identity', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
+  const sample = JSON.parse(readFileSync(new URL('../dist/catalog.json', import.meta.url))).items[0]
+  const items = Array.from({ length: 501 }, (_, i) => ({
+    ...sample,
+    id: String(i + 1),
+    url: 'https://' + sample.host + '/products/item-' + i,
+  }))
+  // Asking for one kind still warms the entire shop, including other batches.
+  items[500].kind = sample.kind === 'rug' ? 'chair' : 'rug'
+  const calls = []
+  let truncateSecondBatch = true
+  const catalog = createCatalog({ items }, async (_, init) => {
+    const { ids } = JSON.parse(init.body).variables
+    calls.push(ids)
+    const nodes = ids.map((id) => {
+      const index = Number(id.split('/').pop()) - 1
+      return {
+        id,
+        availableForSale: index !== 249,
+        price: { amount: String(10 + index), currencyCode: 'USD' },
+        product: { title: 'Item ' + index, onlineStoreUrl: items[index].url },
+        title: 'Default Title',
+      }
+    })
+    if (truncateSecondBatch && ids[0].endsWith('/251')) nodes.pop()
+    return Response.json({ data: { nodes } })
+  })
+  const refresh = () => catalog.refresh([sample.kind])
+  await Promise.all([refresh(), refresh()])
+  assert.deepEqual(
+    calls.map((ids) => ids.length),
+    [250, 250, 1],
+  )
+  assert.deepEqual(
+    calls.flat(),
+    items.map((p) => 'gid://shopify/ProductVariant/' + p.id),
+  )
+  assert.equal(catalog.current(items[249]).sold, true)
+  assert.equal(catalog.current(items[250]).live, false)
+  assert.equal(catalog.current(items[250]).price, sample.price)
+  assert.equal(catalog.current(items[500]).price, 51000)
+  assert.equal(catalog.current(items[500]).live, true)
+  truncateSecondBatch = false
+  await catalog.refresh([items[500].kind])
+  assert.equal(calls.length, 3)
+  t.mock.timers.tick(25000)
+  await refresh()
+  assert.equal(calls.length, 4)
+  assert.deepEqual(calls[3], calls[1])
+  for (const [i, item] of items.entries()) {
+    const offer = catalog.current(item)
+    assert.equal(offer.tile, i)
+    if (i !== 249) assert.equal(offer.price, (10 + i) * 100)
+  }
+})
+
 test('Ranking prefers a similar silhouette with a slight color difference', () => {
   const logits = Float32Array.from({ length: 1000 }, (_, i) => i % 7)
   function rectangle(width, height, gray) {

@@ -131,10 +131,10 @@ export function updatePrices(rows, nodes, now) {
     }
   })
 }
+// Shopify Storefront accepts up to 250 IDs per nodes query.
+const batchSize = 250
 export function createCatalog(data, fetcher = fetch) {
-  const byShop = new Map(),
-    requests = new Map(),
-    checked = new Map()
+  const byShop = new Map()
   for (const [tile, source] of data.items.entries()) {
     const url = storeLink(source.host, source.url, source.id)
     if (!url || !names[source.kind] || !Number.isSafeInteger(source.price) || source.price <= 0) continue
@@ -146,60 +146,81 @@ export function createCatalog(data, fetcher = fetch) {
       vector: new Int8Array(Uint8Array.from(atob(source.vector), (c) => c.charCodeAt(0)).buffer),
     }
     if (!byShop.has(p.host)) byShop.set(p.host, [])
-    byShop.get(p.host).push(p)
+    const shop = byShop.get(p.host)
+    if (!shop.length || shop.at(-1).rows.length === batchSize)
+      shop.push({ host: p.host, rows: [], retryAt: 0, request: null })
+    shop.at(-1).rows.push(p)
   }
-  async function refresh(host) {
-    if (requests.has(host)) return requests.get(host)
-    if (Date.now() - (checked.get(host) || 0) < 5 * 60 * 1000) return
-    const rows = byShop.get(host)
-    const task = (async () => {
-      const aborter = new AbortController(),
-        timer = setTimeout(() => aborter.abort(), 5800)
-      try {
-        // Send only public variant IDs. All crops and features stay local.
-        const ids = rows.map((p) => 'gid://shopify/ProductVariant/' + p.id)
-        const res = await fetcher('https://' + host + '/api/2026-10/graphql.json', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query, variables: { ids } }),
-          credentials: 'omit',
-          referrerPolicy: 'no-referrer',
-          signal: aborter.signal,
-        })
-        if (!res.ok) throw Error('Store offline')
-        const result = await res.json()
-        if (result.errors?.length) throw Error('Storefront unavailable')
-        const now = Date.now()
-        byShop.set(host, updatePrices(rows, result.data?.nodes, now))
-        checked.set(host, now)
-      } catch {
-        byShop.set(
-          host,
-          rows.map((i) => ({ ...i, live: false })),
-        )
-        checked.set(host, Date.now() - 275000)
-      } finally {
-        clearTimeout(timer)
-      }
-    })()
-    requests.set(host, task)
+  // Keep each batch's cache and in-flight request independent. A partial
+  // outage should only downgrade the prices that could not be checked.
+  const stores = [...byShop.values()]
+  const batches = stores.flat()
+  async function fetchBatchPrices(batch) {
+    const { host, rows } = batch
+    const aborter = new AbortController(),
+      timer = setTimeout(() => aborter.abort(), 5800)
     try {
-      await task
+      // Send only public variant IDs. All crops and features stay local.
+      const ids = rows.map((p) => 'gid://shopify/ProductVariant/' + p.id)
+      const res = await fetcher('https://' + host + '/api/2026-10/graphql.json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, variables: { ids } }),
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        signal: aborter.signal,
+      })
+      if (!res.ok) throw Error('Store offline')
+      const result = await res.json()
+      if (result.errors?.length) throw Error('Storefront unavailable')
+      const now = Date.now()
+      batch.rows = updatePrices(rows, result.data?.nodes, now)
+      batch.retryAt = now + 5 * 60 * 1000
+    } catch {
+      batch.rows = rows.map((i) => ({ ...i, live: false }))
+      batch.retryAt = Date.now() + 25000
     } finally {
-      requests.delete(host)
+      clearTimeout(timer)
     }
+  }
+  function refreshBatchIfDue(batch) {
+    if (batch.request) return batch.request
+    if (Date.now() < batch.retryAt) return
+    batch.request = fetchBatchPrices(batch).finally(() => {
+      batch.request = null
+    })
+    return batch.request
   }
   return {
     date: data.date,
     // The latest price and stock for one saved choice. Listings from outside
     // the catalog cannot be refreshed and come back as they were chosen.
-    current: (offer) => byShop.get(offer.host)?.find((p) => p.id === offer.id) ?? offer,
+    current(offer) {
+      for (const batch of byShop.get(offer.host) ?? []) {
+        const current = batch.rows.find((p) => p.id === offer.id)
+        if (current) return current
+      }
+      return offer
+    },
     find: (kind, feature, sort, chosen) =>
-      selectMatches([...byShop.values()].flat(), kind, feature, sort, chosen),
-    options: (kind, feature) => selectOptions([...byShop.values()].flat(), kind, feature),
+      selectMatches(
+        batches.flatMap((batch) => batch.rows),
+        kind,
+        feature,
+        sort,
+        chosen,
+      ),
+    options: (kind, feature) =>
+      selectOptions(
+        batches.flatMap((batch) => batch.rows),
+        kind,
+        feature,
+      ),
     refresh: (kinds) =>
       Promise.all(
-        [...byShop].filter(([, v]) => v.some((p) => kinds.includes(p.kind))).map(([host]) => refresh(host)),
+        stores
+          .filter((store) => store.some(({ rows }) => rows.some((p) => kinds.includes(p.kind))))
+          .flatMap((store) => store.map(refreshBatchIfDue)),
       ),
   }
 }
