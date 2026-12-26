@@ -2,12 +2,24 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { createCatalog, sceneTypes } from '../dist/market.mjs'
+import { similarity } from '../dist/features.mjs'
 import { roomFrontier, fitBudget, parseBudget, planRoom, studyFeature } from '../dist/optimizer.mjs'
 const read = (name) => JSON.parse(fs.readFileSync(new URL('../dist/' + name + '.json', import.meta.url)))
 const book = createCatalog(read('catalog'))
 const studies = read('studies').map((row, r) =>
   row.map((v, i) => ({ feature: studyFeature(v), kind: sceneTypes[r][i] })),
 )
+
+// Score the raw catalog without the ranking code under test.
+function listings(kind, feature) {
+  const best = new Map()
+  for (const p of read('catalog').items.filter((p) => p.kind === kind)) {
+    const key = p.host + p.url.split('?')[0]
+    const sim = similarity(feature, studyFeature(p))
+    if (!best.has(key) || sim > best.get(key).sim) best.set(key, { price: p.price, sim })
+  }
+  return [...best.values()]
+}
 
 test('parse USD cents exactly and reject bad groupings and fractional cents', () => {
   for (const [value, cents] of [
@@ -77,10 +89,51 @@ test('preserve excluded slots and charge only included pieces', () => {
   assert.equal(fitBudget(planRoom(book, studies[0], 63), 150000), null)
 })
 
+test('budget options keep the closest matches and lose nothing against every listing', () => {
+  const kinds = new Map(read('catalog').items.map((p) => [p.kind, p]))
+  assert.equal(kinds.size, 23)
+  for (const [kind, sample] of kinds) {
+    const feature = studyFeature(sample)
+    const options = book.options(kind, feature)
+    const close = book.find(kind, feature)
+    assert.deepEqual(
+      options.filter((p) => !p.far).map((p) => p.id),
+      close.map((p) => p.id),
+    )
+    // For any listing, some option costs no more and looks at least as close.
+    for (const p of listings(kind, feature))
+      assert.ok(options.some((o) => o.price <= p.price && o.sim >= p.sim))
+  }
+})
+
+test('every sample room fits the $1,500 shown in the demo', () => {
+  for (const items of studies) {
+    const plan = fitBudget(planRoom(book, items), 150000)
+    assert.ok(plan.total <= 150000)
+    assert.equal(plan.picks.length, items.length)
+  }
+})
+
+test('a product the budget chose stays in its list of matches', () => {
+  let checked = 0
+  for (const { kind, feature } of studies.flat())
+    for (const far of book.options(kind, feature).filter((p) => p.far)) {
+      const plain = book.find(kind, feature).map((p) => p.id)
+      assert.ok(!plain.includes(far.id))
+      const ids = book.find(kind, feature, 'similar', far).map((p) => p.id)
+      assert.deepEqual(ids, [...plain, far.id])
+      // A chosen product that is already close is not listed twice.
+      const [first] = book.find(kind, feature)
+      assert.equal(book.find(kind, feature, 'price', first).length, plain.length)
+      checked++
+    }
+  assert.ok(checked > 0)
+})
+
 for (const [r, items] of studies.entries())
   test('room ' + (r + 1) + ' keeps a locked piece and spends the rest as well as exhaustive search', () => {
     // Lock the priciest option of the first piece and the cheapest of the last.
-    const groups = items.map((i) => book.find(i.kind, i.feature))
+    const groups = items.map((i) => book.options(i.kind, i.feature))
     const byPrice = groups.map((g) => [...g].sort((a, b) => a.price - b.price))
     const last = items.length - 1
     const locks = new Map([
@@ -152,7 +205,7 @@ test('a removed piece ignores its lock, and an outside listing can be locked', (
 
 for (const [r, items] of studies.entries())
   test('room ' + (r + 1) + ' matches exhaustive search at every cost boundary', () => {
-    const groups = items.map((i) => book.find(i.kind, i.feature, 'similar'))
+    const groups = items.map((i) => book.options(i.kind, i.feature))
     const f = planRoom(book, items)
     // Independent exhaustive oracle. Never prune the partial room during the search.
     const all = []

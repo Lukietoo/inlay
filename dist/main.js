@@ -399,7 +399,7 @@ async function moreListings(kind) {
   }
 }
 function paintOffers(data, item, waiting, extra = []) {
-  const opts = data.find(item.kind, item.feature, el('sort').value)
+  const opts = data.find(item.kind, item.feature, el('sort').value, item.offer)
   el('match-type').textContent = item.feature?.vector
     ? 'Matched by shape and color'
     : 'Matching by color only'
@@ -475,7 +475,7 @@ async function compareItem() {
     paintOffers(data, item, true)
     const [, extra] = await Promise.all([storeCheck, listings])
     if (id !== lastRequest) return
-    const offers = data.find(item.kind, item.feature)
+    const offers = data.find(item.kind, item.feature, 'similar', item.offer)
     if (item.offer) {
       const current = [...offers, ...extra].find((o) => o.id === item.offer.id)
       if (!current || current.price !== item.offer.price || current.live !== item.offer.live) {

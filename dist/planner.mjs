@@ -79,6 +79,8 @@ export function createPlanner({ prepare, preview, finish }) {
           money(lockedTotal) +
           ' · ' +
           detail
+      const far = shown.picks.filter((p) => p.far).length
+      if (far) detail += ' · ' + far + (far === 1 ? ' looser match' : ' looser matches')
       if (s.colorOnly) detail += ' · Includes color-only matches'
     }
     el('plan-status').textContent = msg
