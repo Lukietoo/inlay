@@ -98,7 +98,11 @@ export function similarity(a, b) {
   const delta = a.tone.map((c, i) => c - b.tone[i])
   const brightness = Math.abs(delta[0] + delta[1] + delta[2]) / 3
   const hue = Math.hypot(delta[0] - delta[1], delta[1] - delta[2])
-  const color = Math.exp(-brightness / 120 - hue / 80)
+  // Dark colors sit close together in RGB, so dark brown looks almost black.
+  // Count the tint up to twice as much as the pair gets darker.
+  const peak = (Math.max(...a.tone) + Math.max(...b.tone)) / 2
+  const tint = Math.min(2, Math.max(1, 140 / Math.max(1, peak)))
+  const color = Math.exp(-brightness / 120 - (hue * tint) / 80)
   if (!aa || !bb) return color
   const visual = ab / Math.sqrt(aa * bb)
   if (shapeA && shapeB) {
