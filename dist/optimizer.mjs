@@ -59,7 +59,7 @@ export function planRoom(book, items, mask = 0) {
   const indices = items.flatMap((_, i) => (mask & (1 << i) ? [] : [i]))
   const groups = indices.map((i) => {
     const { kind, feature, locked, offer } = items[i]
-    if (!locked || !offer) return book.find(kind, feature, 'similar')
+    if (!locked || !offer) return book.options(kind, feature)
     // A locked piece has one choice. A constant score cannot change the ranking.
     return [{ ...book.current(offer), sim: offer.sim ?? 0 }]
   })

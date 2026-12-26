@@ -61,20 +61,38 @@ export function storeLink(host, source, id) {
   }
 }
 export const compare = (a, b) => a.price - b.price || b.sim - a.sim
-export function selectMatches(rows, kind, feature, sort = 'similar') {
-  const ranked = rows
+const shortlist = 6
+// Every available listing of one kind, closest first, with one variant each.
+function rankListings(rows, kind, feature) {
+  const unique = new Set()
+  return rows
     .filter((i) => i.kind === kind && i.url && !i.sold)
     .map((i) => ({ ...i, sim: similarity(feature, i) }))
     .sort((a, b) => b.sim - a.sim || compare(a, b))
-  const unique = new Set()
-  const close = ranked
     .filter((v) => {
       const key = v.host + v.url.split('?')[0]
       if (unique.has(key)) return false
       unique.add(key)
       return true
     })
-    .slice(0, 6)
+}
+// The budget can also use listings past the shortlist, marked as far. Each one
+// is cheaper than everything closer, so no other listing could improve a plan.
+export function selectOptions(rows, kind, feature) {
+  let lowest = Infinity
+  return rankListings(rows, kind, feature).flatMap((p, i) => {
+    const cheaper = p.price < lowest
+    lowest = Math.min(lowest, p.price)
+    if (i < shortlist) return [p]
+    return cheaper ? [{ ...p, far: true }] : []
+  })
+}
+// A chosen product stays in the list even when the budget found it further away.
+export function selectMatches(rows, kind, feature, sort = 'similar', chosen = null) {
+  const ranked = rankListings(rows, kind, feature)
+  const close = ranked.slice(0, shortlist)
+  const kept = chosen && ranked.indexOf(ranked.find((p) => p.id === chosen.id && p.host === chosen.host))
+  if (kept >= shortlist) close.push(ranked[kept])
   // Keep confirmed offers and older prices distinct. Never present a stale
   // price as the best currently available offer.
   const live = close.filter((i) => i.live),
@@ -184,12 +202,19 @@ export function createCatalog(data, fetcher = fetch) {
       }
       return offer
     },
-    find: (kind, feature, sort) =>
+    find: (kind, feature, sort, chosen) =>
       selectMatches(
         batches.flatMap((batch) => batch.rows),
         kind,
         feature,
         sort,
+        chosen,
+      ),
+    options: (kind, feature) =>
+      selectOptions(
+        batches.flatMap((batch) => batch.rows),
+        kind,
+        feature,
       ),
     refresh: (kinds) =>
       Promise.all(

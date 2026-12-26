@@ -25,7 +25,7 @@ Open the site over HTTPS on a phone. The scanner asks for permission when you ch
 2. **Segment the image.** SegFormer B0 runs through ONNX Runtime Web in a worker. Connected components become object outlines with price anchors inside the masks. For photos and frozen frames, RF-DETR Seg Nano also outlines each chair, sofa, bed and table separately. D-FINE S names furniture by box, which helps with tables and missed lamps. The results are [combined](../dist/segments.mjs). The live view uses SegFormer alone to stay fast. If either extra model cannot load within 30 seconds, the scan continues without it. The automatic pass selects up to 10 objects. Visitors can tag up to 12.
 3. **Retrieve similar products.** MobileNetV4 maps each masked crop to a compact visual signature. The [ranking function](../dist/features.mjs) weighs silhouette overlap at 40%, color at 40% and the visual signature at 20%. Tint counts up to twice as much on dark pieces, so dark brown is mistaken for black less often. Within each of 23 categories, duplicate variants are collapsed and the six closest distinct listings form a shortlist. A scanned piece starts at the price of its closest match, with store-checked offers first. A color-only fallback is labeled.
 4. **Check availability.** Camera tags show estimates from the local index of 990 products from 10 stores. After a freeze or photo scan, Inlay checks public product IDs through [Shopify Storefront](https://shopify.dev/docs/api/storefront), excludes confirmed unavailable results and identifies dated prices when a store cannot be reached. Matches are suggestions and may differ in style, materials or dimensions.
-5. **Optimize the room.** The [solver](../dist/optimizer.mjs) treats the task as a multiple-choice knapsack. It chooses one product per included object to maximize summed visual similarity under an integer-cent limit. After processing each object, it removes any partial plan that costs more without improving similarity. A locked piece enters the solver as a single option at its latest known price. A binary search over the remaining plans handles slider changes. When even the cheapest complete room exceeds the limit, the editor shows the shortfall and disables Apply.
+5. **Optimize the room.** The [solver](../dist/optimizer.mjs) treats the task as a multiple-choice knapsack. It chooses one product per included object to maximize summed visual similarity under an integer-cent limit. Besides the six closest listings, it considers any listing cheaper than everything that looks closer, so a tight budget can still be met. The panel counts those as looser matches. After processing each object, it removes any partial plan that costs more without improving similarity. A locked piece enters the solver as a single option at its latest known price. A binary search over the remaining plans handles slider changes. When even the cheapest complete room exceeds the limit, the editor shows the shortfall and disables Apply.
 
 Inlay requests video only when you choose **Live camera**. It never records video or requests audio. Freezing, closing or leaving the tab stops the camera. Photos, camera frames and visual signatures stay in the browser tab. A local sheet of small catalog thumbnails lets the budget preview update without fetching every image. Price checks send public variant IDs to retailers. A shared list link holds product choices, quantities and dated prices after the `#`, which browsers do not send to the server. It never includes the photo. External searches pass the product category and a color hint to the selected marketplace.
 
@@ -37,13 +37,13 @@ node --test tests/*.test.mjs
 
 The optimizer tests enumerate every combination in the three authored scenes and compare the solver with exhaustive search at every attainable price. The December 26, 2026 catalog and ranking produced these results.
 
-| Scene | Combinations tested | Distinct optimal plans | Cheapest complete room |
-| --- | ---: | ---: | ---: |
-| Living room | 46,656 | 10 | $1,870.38 |
-| Study | 46,656 | 18 | $1,186.13 |
-| Bedroom | 46,656 | 31 | $1,477.51 |
+| Scene | Combinations tested | Distinct optimal plans | Total under a $1,500 cap | Cheapest complete room |
+| --- | ---: | ---: | ---: | ---: |
+| Living room | 368,640 | 78 | $1,430.61 | $704.60 |
+| Study | 326,592 | 73 | $1,107.09 | $322.55 |
+| Bedroom | 211,680 | 71 | $1,274.72 | $306.54 |
 
-Those 139,968 combinations test the optimizer. The three staged examples use manually drawn outlines and precomputed crop signatures. Their original prices are illustrative until a visitor chooses store offers or applies a plan. The film shows the earlier 229-product catalog, where all three rooms fit under $1,500. Refreshed store prices and different masks can change the totals.
+Those 906,912 combinations test the optimizer. The three staged examples use manually drawn outlines and precomputed crop signatures. Their original prices are illustrative until a visitor chooses store offers or applies a plan. The film shows the earlier 229-product catalog, so its products and totals differ. Refreshed store prices and different masks can change the totals.
 
 Run both models on unannotated images with the optional canvas dependency.
 
