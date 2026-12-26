@@ -39,6 +39,19 @@ test('Ranking prefers a similar silhouette with a slight color difference', () =
   assert.equal(similarity(legacy, wide), similarity(legacy, tall))
 })
 
+test('Dark brown furniture is closer to brown than to black', () => {
+  const near = (a, b) => similarity({ tone: a }, { tone: b })
+  // Colors measured from a held-out room photo and two catalog nightstands. Brown lost here before.
+  const cabinet = [49, 26, 8],
+    brown = [112, 89, 71],
+    black = [34, 34, 34]
+  assert.ok(near(cabinet, brown) > near(cabinet, black))
+  // Black pieces keep matching black, and lighter pairs are unaffected.
+  assert.ok(near([30, 30, 32], black) > near([30, 30, 32], brown))
+  assert.equal(near([200, 180, 160], [180, 170, 160]), Math.exp(-10 / 120 - Math.hypot(10, 10) / 80))
+  assert.ok(Number.isFinite(near([0, 0, 0], [0, 0, 0])))
+})
+
 test('Catalog and study vectors use the same shape encoding as the scanner', () => {
   const read = (name) => JSON.parse(readFileSync(new URL('../dist/' + name, import.meta.url)))
   const products = read('catalog.json').items

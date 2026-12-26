@@ -23,7 +23,7 @@ Open the site over HTTPS on a phone. The scanner asks for permission when you ch
 
 1. **Choose a frame.** The [scanner](../dist/scanner.mjs) checks a 24 × 18 grayscale sample for motion and sends one steady frame at a time to the local worker. Moving the camera clears old tags and invalidates pending results. Tapping a price keeps the exact analyzed frame and looks at it again with both segmentation models. A selected photo skips the motion check.
 2. **Segment the image.** SegFormer B0 runs through ONNX Runtime Web in a worker. Connected components become object outlines with price anchors inside the masks. For photos and frozen frames, RF-DETR Seg Nano also outlines each chair, sofa, bed and table separately. D-FINE S names furniture by box, which helps with tables and missed lamps. The results are [combined](../dist/segments.mjs). The live view uses SegFormer alone to stay fast. If either extra model cannot load within 30 seconds, the scan continues without it. The automatic pass selects up to 10 objects. Visitors can tag up to 12.
-3. **Retrieve similar products.** MobileNetV4 maps each masked crop to a compact visual signature. The [ranking function](../dist/features.mjs) combines cosine similarity with color distance. Within each of 23 categories, duplicate variants are collapsed and the six closest distinct listings form a shortlist. A scanned piece starts at the price of its closest match, with store-checked offers first. A color-only fallback is labeled.
+3. **Retrieve similar products.** MobileNetV4 maps each masked crop to a compact visual signature. The [ranking function](../dist/features.mjs) weighs silhouette overlap at 40%, color at 40% and the visual signature at 20%. Tint counts up to twice as much on dark pieces, so dark brown is mistaken for black less often. Within each of 23 categories, duplicate variants are collapsed and the six closest distinct listings form a shortlist. A scanned piece starts at the price of its closest match, with store-checked offers first. A color-only fallback is labeled.
 4. **Check availability.** Camera tags show estimates from the local index of 990 products from 10 stores. After a freeze or photo scan, Inlay checks public product IDs through [Shopify Storefront](https://shopify.dev/docs/api/storefront), excludes confirmed unavailable results and identifies dated prices when a store cannot be reached. Matches are suggestions and may differ in style, materials or dimensions.
 5. **Optimize the room.** The [solver](../dist/optimizer.mjs) treats the task as a multiple-choice knapsack. It chooses one product per included object to maximize summed visual similarity under an integer-cent limit. After processing each object, it removes any partial plan that costs more without improving similarity. A locked piece enters the solver as a single option at its latest known price. A binary search over the remaining plans handles slider changes. When even the cheapest complete room exceeds the limit, the editor shows the shortfall and disables Apply.
 
@@ -35,15 +35,15 @@ Inlay requests video only when you choose **Live camera**. It never records vide
 node --test tests/*.test.mjs
 ```
 
-The optimizer tests enumerate every combination in the three authored scenes and compare the solver with exhaustive search at every attainable price. The December 22, 2026 snapshot produced these results on Node.js 24.
+The optimizer tests enumerate every combination in the three authored scenes and compare the solver with exhaustive search at every attainable price. The December 26, 2026 catalog and ranking produced these results.
 
-| Scene | Combinations tested | Distinct optimal plans | Total under a $1,500 cap |
+| Scene | Combinations tested | Distinct optimal plans | Cheapest complete room |
 | --- | ---: | ---: | ---: |
-| Living room | 46,656 | 20 | $1,371.26 |
-| Study | 46,656 | 27 | $1,194.75 |
-| Bedroom | 46,656 | 9 | $1,306.04 |
+| Living room | 46,656 | 10 | $1,870.38 |
+| Study | 46,656 | 18 | $1,186.13 |
+| Bedroom | 46,656 | 31 | $1,477.51 |
 
-Those 139,968 combinations test the optimizer. The three staged examples use manually drawn outlines and precomputed crop signatures. Their original prices are illustrative until a visitor chooses store offers or applies a plan. The film renders the same solver with the saved catalog. Refreshed store prices and different masks can change the totals.
+Those 139,968 combinations test the optimizer. The three staged examples use manually drawn outlines and precomputed crop signatures. Their original prices are illustrative until a visitor chooses store offers or applies a plan. The film shows the earlier 229-product catalog, where all three rooms fit under $1,500. Refreshed store prices and different masks can change the totals.
 
 Run both models on unannotated images with the optional canvas dependency.
 
@@ -74,6 +74,21 @@ python3 tools/eval-rooms.py /tmp/rooms
 node tools/eval-recognition.mjs /tmp/rooms
 ```
 
+### Product matches
+
+The matching check compares the top three products for 87 pieces from the held-out rooms with the cropped photo. Shape is silhouette overlap and color is average color closeness, so both favor a ranking built on them.
+
+```sh
+MATCH_ROOMS=/tmp/rooms node --test tests/products.test.mjs
+```
+
+| Ranking | Right type | Shape | Color |
+| --- | ---: | ---: | ---: |
+| Signature and color | 93.1% | 42.6% | 90.0% |
+| Shape added | 93.1% | 53.7% | 89.0% |
+| Tint counts more on dark pieces | 93.1% | 54.0% | 87.9% |
+
+The last change lowers the color score, because plain RGB distance also treats dark brown and black as close. It cut gray and black suggestions for dark brown and other dark, tinted pieces from 33 to 27 of 93. In a blind look at the 24 shortlists that changed, 8 got better, 4 got worse and 12 were about the same.
 
 ## Marketplace access
 
