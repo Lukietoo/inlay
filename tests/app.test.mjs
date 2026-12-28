@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { maxTags } from '../dist/limits.mjs'
 import { framing, positionTags } from '../dist/scan-model.mjs'
-import { listRows, checkRow, listTotal, offerKey, encodeList, decodeList } from '../dist/shopping.mjs'
+import { listRows, checkRow, listTotal, offerKey, encodeList, decodeList, refreshRoomPrices } from '../dist/shopping.mjs'
 
 const read = (name) => readFileSync(new URL('../dist/' + name, import.meta.url), 'utf8')
 const { frame, getTags } = runInNewContext(read('scene.js') + ';({frame,getTags})', {
@@ -127,6 +127,30 @@ test('the list groups identical products and skips excluded or unpriced pieces',
   assert.equal(rows[0].time, Date.UTC(2026, 11, 22, 12))
   assert.equal(rows[1].time, lamp.checked)
   assert.deepEqual(listTotal(rows), { cents: 2 * 203700 + 14999, pieces: 3, gone: 0 })
+})
+
+test('room and shopping list exclude a known unavailable choice but retain its lock and restore its price on recovery', () => {
+  const sofaItem = piece(sofa)
+  sofaItem.locked = true
+  const items = [sofaItem, piece(lamp)]
+  const gone = { ...sofa, sold: true, live: false }
+  assert.equal(refreshRoomPrices(items, stocked(gone, lamp)), true)
+  assert.equal(sofaItem[1], null)
+  assert.equal(sofaItem.offer.sold, true)
+  assert.equal(sofaItem.locked, true)
+  // No one-frame stale total when the list is reopened and checks are pending.
+  const { rows } = listRows(items, 0, '2026-12-22')
+  assert.equal(rows[0].status, 'gone')
+  assert.equal(listTotal(rows).cents, lamp.price)
+  assert.equal(items.reduce((sum, item) => sum + (item[1] || 0), 0) * 100, lamp.price)
+  assert.equal(refreshRoomPrices(items, stocked(gone, lamp)), false)
+
+  const back = { ...sofa, sold: false, live: true, price: 180000, checked: Date.now() }
+  assert.equal(refreshRoomPrices(items, stocked(back, lamp)), true)
+  assert.equal(sofaItem[1], 1800)
+  assert.equal(sofaItem.offer.checked, back.checked)
+  assert.equal(sofaItem.locked, true)
+  assert.equal(listTotal(listRows(items, 0, '2026-12-22').rows).cents, back.price + lamp.price)
 })
 
 test('chosen quantities are kept between 1 and 99', () => {
