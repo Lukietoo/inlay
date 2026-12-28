@@ -6,7 +6,7 @@ import { studyFeature } from './optimizer.mjs'
 import { createPlanner } from './planner.mjs'
 import { createScanner } from './scanner.mjs'
 import { createList } from './list.mjs'
-import { listFromHash } from './shopping.mjs'
+import { listFromHash, refreshRoomPrices } from './shopping.mjs'
 import { useScanner, setupMobile, resultSummary } from './mobile.mjs'
 const scanOnly = useScanner({
   search: location.search,
@@ -180,15 +180,7 @@ const shopping = createList({
   },
   // Keep the room total in step with prices the list has just checked.
   refreshed(data) {
-    let changed = false
-    for (const item of rooms[state.room].items) {
-      const now = item.offer && data.current(item.offer)
-      if (!now || now.sold || (now.price === item.offer.price && now.live === item.offer.live)) continue
-      item.offer = now
-      item[1] = now.price / 100
-      changed = true
-    }
-    if (changed) reprice()
+    if (refreshRoomPrices(rooms[state.room].items, data)) reprice()
   },
   closed(shared) {
     if (shared) history.replaceState(null, '', location.pathname + location.search)
@@ -317,13 +309,15 @@ function updateItem() {
     included = !(state.excluded & (1 << state.selected))
   el('detail-title').textContent = item[0]
   el('chosen-price').textContent = dollars(item[1])
-  const info = item.offer
-    ? item.offer.shop + ' · ' + (item.offer.live ? 'Store price' : 'Saved price')
-    : state.room === 3
-      ? 'No confirmed price'
-      : item[1] == null
-        ? 'Choose a store price'
-        : item[2] + ' · Example price'
+  const info = item.offer?.sold
+    ? 'Selection unavailable · Choose another price'
+    : item.offer
+      ? item.offer.shop + ' · ' + (item.offer.live ? 'Store price' : 'Saved price')
+      : state.room === 3
+        ? 'No confirmed price'
+        : item[1] == null
+          ? 'Choose a store price'
+          : item[2] + ' · Example price'
   el('piece-info').textContent = info
   el('toggle').textContent = included ? 'Remove from total' : 'Add to total'
   el('toggle').hidden = item[1] == null

@@ -10,6 +10,31 @@ export const maxQuantity = 99
 export const snapshotTime = (date) => Date.parse(date + 'T12:00:00Z')
 export const offerKey = (offer) => (offer.host || offer.shop) + '/' + offer.id
 
+// Keep the room estimate aligned with known store stock and prices. Retain an
+// unavailable selection (including its lock) so the list can explain it and
+// a later refresh can restore it, but never count its old price as available.
+export function refreshRoomPrices(items, catalog) {
+  let changed = false
+  for (const item of items) {
+    const old = item.offer
+    if (!old) continue
+    const now = catalog.current(old)
+    if (!now) continue
+    const price = now.sold ? null : now.price / 100
+    if (
+      item[1] === price &&
+      now.live === old.live &&
+      now.sold === old.sold &&
+      now.price === old.price &&
+      now.checked === old.checked
+    ) continue
+    item.offer = now
+    item[1] = price
+    changed = true
+  }
+  return changed
+}
+
 // Identical products become one row. "extra" holds what the shopper added or
 // removed on top of the number of tagged pieces.
 export function listRows(items, mask, date, extra = new Map()) {
@@ -24,7 +49,10 @@ export function listRows(items, mask, date, extra = new Map()) {
     else {
       // A marketplace listing has no recorded check, so its price has no date.
       const time = offer.checked ?? (offer.marketplace ? null : snapshotTime(date))
-      rows.set(key, { key, kind: item.kind, tagged: 1, offer, price: offer.price, time })
+      rows.set(key, {
+        key, kind: item.kind, tagged: 1, offer, price: offer.price, time,
+        ...(offer.sold ? { status: 'gone' } : {}),
+      })
     }
   })
   for (const row of rows.values()) row.quantity = limitQuantity(row.tagged + (extra.get(row.key) || 0))
