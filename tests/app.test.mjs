@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { maxTags } from '../dist/limits.mjs'
 import { framing, positionTags } from '../dist/scan-model.mjs'
-import { listRows, checkRow, listTotal, offerKey, encodeList, decodeList, refreshRoomPrices } from '../dist/shopping.mjs'
+import { listRows, checkRow, listTotal, sharedList, offerKey, encodeList, decodeList, refreshRoomPrices } from '../dist/shopping.mjs'
 
 const read = (name) => readFileSync(new URL('../dist/' + name, import.meta.url), 'utf8')
 const { frame, getTags } = runInNewContext(read('scene.js') + ';({frame,getTags})', {
@@ -224,4 +224,31 @@ test('rechecking shows price changes, sold products and the newest price when a 
   assert.deepEqual([newer.status, newer.price, newer.time, newer.was], ['saved', 150000, later, undefined])
   const dropped = checkRow({ ...row, offer: { ...sofa, tile: undefined } }, stocked())
   assert.deepEqual([dropped.status, dropped.price], ['unknown', row.price])
+})
+
+test('the native share message totals only items the recipient can open', () => {
+  const ebay = { id: 'ebay-1', shop: 'eBay', marketplace: true, price: 5000, url: 'https://www.ebay.com/itm/1' }
+  const { rows } = listRows([piece(ebay), piece(lamp), piece(lamp)], 0, '2026-12-22')
+  const { code, cents, pieces } = sharedList(rows)
+  assert.deepEqual([pieces, cents], [2, lamp.price * 2])
+  assert.deepEqual(listTotal(decodeList(code).rows), { pieces, cents, gone: 0 })
+  assert.equal(listTotal(rows).pieces, 3)
+})
+
+test('unavailable products survive sharing without inflating offline totals', () => {
+  const gone = { ...sofa, live: false, sold: true }
+  const { rows } = listRows([piece(gone), piece(gone), piece(lamp)], 0, '2026-12-22')
+  const { code, cents, pieces } = sharedList(rows)
+  assert.deepEqual([pieces, cents], [1, lamp.price])
+  const back = decodeList(code)
+  assert.equal(back.missing, 0)
+  assert.deepEqual(listTotal(back.rows), listTotal(rows))
+  const [sold] = back.rows
+  assert.equal(sold.quantity, 2)
+  for (const catalog of [stocked(), stocked(sofa), stocked(gone)]) {
+    assert.equal(checkRow(sold, catalog).status, 'gone')
+  }
+  const restored = checkRow(sold, stocked({ ...sofa, live: true, checked: Date.now() }))
+  assert.equal(restored.status, 'live')
+  assert.equal(listTotal([restored]).cents, sofa.price * 2)
 })

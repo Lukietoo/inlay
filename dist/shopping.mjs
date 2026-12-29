@@ -64,6 +64,8 @@ export const limitQuantity = (n) => Math.min(maxQuantity, Math.max(1, n))
 // price is no longer the one the shopper chose or shared.
 export function checkRow(row, catalog) {
   const now = catalog.current(row.offer)
+  // A saved catalog price cannot prove a shared out-of-stock item is back.
+  if (row.status === 'gone' && !now.live) return { ...row, offer: now }
   // Listings outside the catalog come back unchanged and cannot be checked.
   if (now === row.offer && !now.live && !now.sold && now.tile === undefined) return { ...row, status: 'unknown' }
   if (now.marketplace) return { ...row, status: 'unknown' }
@@ -86,11 +88,20 @@ export function listTotal(rows) {
 }
 
 export const canShare = (row) => !!storeLink(row.offer.host, row.offer.url, row.offer.id)
+export function sharedList(rows) {
+  const included = rows.filter(canShare)
+  return { code: encodeRows(included), ...listTotal(included) }
+}
 export function encodeList(rows) {
-  const parts = rows.filter(canShare).map(({ kind, offer, price, quantity, time }) => {
+  return encodeRows(rows.filter(canShare))
+}
+function encodeRows(rows) {
+  const parts = rows.map(({ kind, offer, price, quantity, time, status }) => {
     const slug = new URL(offer.url).pathname.slice('/products/'.length).replaceAll('~', '%7E')
     const checked = Math.floor(time / minute).toString(36)
-    return [kind, offer.host, offer.id, price.toString(36), quantity, checked, slug].join('_')
+    // Older readers skip a marked count rather than adding unavailable stock.
+    const count = status === 'gone' ? 'g' + quantity : quantity
+    return [kind, offer.host, offer.id, price.toString(36), count, checked, slug].join('_')
   })
   return [version, ...parts].join('~')
 }
@@ -116,13 +127,17 @@ export function decodeList(text, now = Date.now()) {
     const [kind, host = '', id = '', cents = '', count = '', checked = '', ...rest] = part.split('_')
     const slug = rest.join('_'),
       price = base36(cents),
-      quantity = /^\d{1,2}$/.test(count) ? Number(count) : 0,
+      gone = count.startsWith('g'),
+      quantity = /^g?\d{1,2}$/.test(count) ? Number(gone ? count.slice(1) : count) : 0,
       time = base36(checked) * minute
     const url = slug && storeLink(host, 'https://' + host + '/products/' + slug, id)
     if (!url || !Object.hasOwn(names, kind) || !(price > 0) || !quantity || !(time > 0)) continue
     const offer = { kind, host, id, price, url, shop: host.replace(/^www\./, ''), name: readable(slug), variant: '' }
     const key = offerKey(offer)
-    if (!rows.has(key)) rows.set(key, { key, kind, tagged: 0, offer, price, quantity, time: Math.min(time, now) })
+    if (!rows.has(key)) rows.set(key, {
+      key, kind, tagged: 0, offer, price, quantity, time: Math.min(time, now),
+      ...(gone ? { status: 'gone' } : {}),
+    })
   }
   return rows.size ? { rows: [...rows.values()], missing: parts.length - rows.size } : null
 }
