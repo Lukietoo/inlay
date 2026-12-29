@@ -469,20 +469,26 @@ async function compareItem() {
     paintOffers(data, item, true)
     const [, extra] = await Promise.all([storeCheck, listings])
     if (id !== lastRequest) return
-    const offers = data.find(item.kind, item.feature, 'similar', item.offer)
-    if (item.offer) {
-      const current = [...offers, ...extra].find((o) => o.id === item.offer.id)
+    // A comparison omits sold products and merges variants, so absence from
+    // the ranked matches is not evidence that a choice or its lock disappeared.
+    const previous = item[1]
+    let changed = refreshRoomPrices(rooms[state.room].items, data)
+    if (item.offer?.marketplace) {
+      const current = extra.find((o) => o.id === item.offer.id)
       if (!current || current.price !== item.offer.price || current.live !== item.offer.live) {
-        const previous = item[1]
         item.offer = current
         if (!current) item.locked = false
         item[1] = current ? current.price / 100 : null
-        reprice()
-        updateItem()
-        if (!current) el('piece-info').textContent = 'Selection unavailable · Choose another price'
-        else if (previous !== item[1])
-          el('piece-info').textContent = 'Price changed from ' + dollars(previous) + ' · ' + current.shop
+        changed = true
       }
+    }
+    if (changed) {
+      reprice()
+      updateItem()
+      if (!item.offer || item.offer.sold)
+        el('piece-info').textContent = 'Selection unavailable · Choose another price'
+      else if (previous != null && previous !== item[1])
+        el('piece-info').textContent = 'Price changed from ' + dollars(previous) + ' · ' + item.offer.shop
     }
     paintOffers(data, item, false, extra)
   } catch {
