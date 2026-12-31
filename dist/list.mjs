@@ -6,7 +6,7 @@ import {
   limitQuantity,
   maxQuantity,
   canShare,
-  encodeList,
+  sharedList,
   decodeList,
 } from './shopping.mjs'
 
@@ -18,7 +18,7 @@ const day = (time) =>
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
 
 function status(row) {
-  if (row.status === 'gone') return 'Unavailable at the store'
+  if (row.status === 'gone') return row.offer.sold ? 'Unavailable at the store' : 'Unavailable when shared'
   if (row.status === 'live')
     return 'In stock · Checked ' + (Date.now() - row.time < 10 * 60000 ? 'just now' : day(row.time))
   if (row.time == null) return 'Not checked again'
@@ -122,7 +122,7 @@ export function createList({ catalog, thumbnail, refreshed, closed }) {
     s.rows = s.rows.map((r) => checkRow(r, data))
     if (s.extra) refreshed(data)
     draw()
-    const reached = s.rows.filter((r) => r.status === 'live' || r.status === 'gone').length
+    const reached = s.rows.filter((r) => r.status === 'live' || r.offer.sold).length
     state.textContent =
       reached === s.rows.length
         ? 'Prices and availability checked just now'
@@ -179,8 +179,8 @@ export function createList({ catalog, thumbnail, refreshed, closed }) {
     closed(shared)
   }
   share.onclick = async () => {
-    const url = location.origin + location.pathname + '#list=' + encodeList(session.rows)
-    const { cents, pieces } = listTotal(session.rows)
+    const { code, cents, pieces } = sharedList(session.rows)
+    const url = location.origin + location.pathname + '#list=' + code
     if (native) {
       try {
         const text = plural(pieces, 'piece') + ', ' + money(cents) + ' before tax and shipping'
