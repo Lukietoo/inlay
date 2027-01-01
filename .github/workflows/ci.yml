@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # No dependencies to install: the tests use only node:test and the files in dist/.
+      - run: node --test tests/*.test.mjs
+      - name: Serve dist/ locally and fetch the page, a module and a model
+        run: |
+          PORT=8123 node server/local.mjs &
+          SERVER=$!
+          for i in $(seq 1 20); do curl -sf -o /dev/null http://127.0.0.1:8123/ && break; sleep 0.5; done
+          curl -sf http://127.0.0.1:8123/ | grep -q '<title>'
+          curl -sf -o /dev/null http://127.0.0.1:8123/main.js
+          curl -sf -o /dev/null http://127.0.0.1:8123/models/mobile.onnx
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' http://127.0.0.1:8123/)" = 403
+          kill "$SERVER"
